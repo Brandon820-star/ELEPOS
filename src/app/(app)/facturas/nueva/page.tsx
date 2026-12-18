@@ -4,9 +4,21 @@ import { useState, useRef } from 'react';
 import type { OcrInvoiceResult, OcrExtractedItem } from '@/lib/ocr/types';
 import { scanInvoiceWithTesseract } from '@/lib/ocr/tesseract';
 
-interface CatalogProduct {
-  id: string;
-  name: string;
+const CATEGORIES = [
+  'Licores',
+  'Cervezas',
+  'Embotellados',
+  'Mecato',
+  'Preparados',
+  'Insumos',
+];
+
+type EditableItem = OcrExtractedItem & {
+  category?: string;
+};
+
+interface EditableInvoiceResult extends Omit<OcrInvoiceResult, 'items'> {
+  items: EditableItem[];
 }
 
 export default function NuevaFacturaPage() {
@@ -14,7 +26,6 @@ export default function NuevaFacturaPage() {
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [imageHash, setImageHash] = useState<string>('');
-  const [catalog, setCatalog] = useState<CatalogProduct[]>([]);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -22,7 +33,7 @@ export default function NuevaFacturaPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [duplicateWarning, setDuplicateWarning] = useState(false);
-  const [result, setResult] = useState<OcrInvoiceResult | null>(null);
+  const [result, setResult] = useState<EditableInvoiceResult | null>(null);
 
   async function computeHash(file: File): Promise<string> {
     const buffer = await file.arrayBuffer();
@@ -79,19 +90,31 @@ export default function NuevaFacturaPage() {
       }
 
       const data = await res.json();
-      setResult(data.result);
-      if (Array.isArray(data.catalog)) {
-        setCatalog(data.catalog);
-      }
+      const ocrResult: OcrInvoiceResult = data.result;
+      setResult({
+        ...ocrResult,
+        items: (ocrResult.items || []).map((it) => ({
+          ...it,
+          category: 'Licores',
+        })),
+      });
       if (data.warnings?.duplicateImage) {
         setDuplicateWarning(true);
       }
-      setStatusMsg('Lectura completada. Vincula los productos y pulsa "Confirmar y subir al inventario".');
+      setStatusMsg(
+        'Lectura completada. Verifica cantidades, categoría y pulsa "Confirmar y subir al inventario".'
+      );
     } catch {
       setStatusMsg('Gemini no respondió. Intentando lectura local con Tesseract...');
       try {
         const fallback = await scanInvoiceWithTesseract(file);
-        setResult(fallback);
+        setResult({
+          ...fallback,
+          items: (fallback.items || []).map((it) => ({
+            ...it,
+            category: 'Licores',
+          })),
+        });
         setErrorMsg('Se usó OCR básico (Tesseract). Completa o corrige los ítems abajo.');
       } catch {
         setErrorMsg('No se pudo leer la imagen. Puedes ingresar los datos manualmente.');
@@ -112,7 +135,7 @@ export default function NuevaFacturaPage() {
     }
   }
 
-  function updateItem(index: number, field: keyof OcrExtractedItem, value: any) {
+  function updateItem(index: number, field: keyof EditableItem, value: any) {
     if (!result) return;
     const updated = [...result.items];
     updated[index] = { ...updated[index], [field]: value };
@@ -142,6 +165,7 @@ export default function NuevaFacturaPage() {
           line_total: 0,
           confidence: 'medium',
           suggested_product_id: '',
+          category: 'Licores',
         },
       ],
     });
@@ -152,15 +176,14 @@ export default function NuevaFacturaPage() {
     setErrorMsg(null);
     setSuccessMsg(null);
 
-    const missingProduct = result.items.find((it) => !it.suggested_product_id);
     if (result.items.length === 0) {
       setErrorMsg('Agrega al menos un ítem antes de subir al inventario.');
       return;
     }
-    if (missingProduct) {
-      setErrorMsg(
-        `Debes seleccionar un producto del bar para "${missingProduct.raw_name || 'la línea vacía'}" (o eliminar la línea).`
-      );
+
+    const emptyName = result.items.find((it) => !it.raw_name?.trim());
+    if (emptyName) {
+      setErrorMsg('Todos los ítems deben tener un nombre (o elimina la línea vacía).');
       return;
     }
 
@@ -183,7 +206,8 @@ export default function NuevaFacturaPage() {
           ocr_raw_json: result,
           items: result.items.map((it) => ({
             ...it,
-            product_id: it.suggested_product_id,
+            product_id: it.suggested_product_id || null,
+            category: it.category || 'Insumos',
           })),
         })
       );
@@ -202,6 +226,7 @@ export default function NuevaFacturaPage() {
       setResult(null);
       setPreviewUrl(null);
       setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     } catch (err: any) {
       setErrorMsg(err?.message || 'Ocurrió un error al guardar.');
     } finally {
@@ -217,24 +242,26 @@ export default function NuevaFacturaPage() {
 
   return (
     <div className="max-w-4xl mx-auto p-4 space-y-6 text-white">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Ingresar factura por foto</h1>
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-black font-semibold"
-        >
-          Tomar foto / Subir
-        </button>
+      </div>
+
+      {/* Área visible para subir o tomar foto (funciona en celular y PC) */}
+      <label className="flex flex-col items-center justify-center w-full p-6 border-2 border-dashed border-amber-500/60 rounded-xl bg-slate-900 hover:bg-slate-800 cursor-pointer text-center transition">
+        <span className="text-base font-semibold text-amber-400">
+          Subir foto o tomar foto de la factura
+        </span>
+        <span className="text-xs text-slate-400 mt-1">
+          Toca aquí para abrir la cámara o elegir desde la galería
+        </span>
         <input
           ref={fileInputRef}
           type="file"
           accept="image/*"
-          capture="environment"
           onChange={handleFileChange}
           className="hidden"
         />
-      </div>
+      </label>
 
       {loading && (
         <div className="p-4 rounded-lg bg-slate-800 border border-amber-500/40 text-amber-300">
@@ -339,7 +366,7 @@ export default function NuevaFacturaPage() {
                     <input
                       value={item.raw_name}
                       onChange={(e) => updateItem(i, 'raw_name', e.target.value)}
-                      placeholder="Nombre en factura"
+                      placeholder="Nombre del producto en factura"
                       className="flex-1 p-1.5 rounded bg-slate-900 border border-slate-600"
                     />
                     <button
@@ -351,44 +378,61 @@ export default function NuevaFacturaPage() {
                     </button>
                   </div>
 
-                  <select
-                    value={item.suggested_product_id || ''}
-                    onChange={(e) => updateItem(i, 'suggested_product_id', e.target.value)}
-                    className="w-full p-1.5 rounded bg-slate-900 border border-slate-600"
-                  >
-                    <option value="">-- Vincular producto del inventario --</option>
-                    {catalog.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
+                  <div>
+                    <label className="block text-slate-400 text-xs mb-1">Categoría</label>
+                    <select
+                      value={item.category || 'Licores'}
+                      onChange={(e) => updateItem(i, 'category', e.target.value)}
+                      className="w-full p-1.5 rounded bg-slate-900 border border-slate-600"
+                    >
+                      {CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-                  <div className="grid grid-cols-3 gap-2">
-                    <input
-                      type="number"
-                      value={item.quantity}
-                      onChange={(e) => updateItem(i, 'quantity', Number(e.target.value))}
-                      placeholder="Cant."
-                      className="p-1.5 rounded bg-slate-900 border border-slate-600"
-                    />
-                    <input
-                      type="number"
-                      value={item.suggested_pack_size}
-                      onChange={(e) =>
-                        updateItem(i, 'suggested_pack_size', Number(e.target.value))
-                      }
-                      placeholder="x Unds"
-                      title="Factor de conversión (ej. 38 para costeñita x38)"
-                      className="p-1.5 rounded bg-slate-900 border border-slate-600"
-                    />
-                    <input
-                      type="number"
-                      value={item.line_total ?? 0}
-                      onChange={(e) => updateItem(i, 'line_total', Number(e.target.value))}
-                      placeholder="Total $"
-                      className="p-1.5 rounded bg-slate-900 border border-slate-600"
-                    />
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                    <div>
+                      <label className="block text-slate-400 mb-1">Cantidad</label>
+                      <input
+                        type="number"
+                        value={item.quantity}
+                        onChange={(e) => updateItem(i, 'quantity', Number(e.target.value))}
+                        className="w-full p-1.5 rounded bg-slate-900 border border-slate-600 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-400 mb-1">Unid. x empaque</label>
+                      <input
+                        type="number"
+                        value={item.suggested_pack_size ?? 1}
+                        onChange={(e) =>
+                          updateItem(i, 'suggested_pack_size', Number(e.target.value))
+                        }
+                        title="Factor de conversión (ej. 38 para costeñita x38)"
+                        className="w-full p-1.5 rounded bg-slate-900 border border-slate-600 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-400 mb-1">Precio unitario</label>
+                      <input
+                        type="number"
+                        value={item.unit_price ?? 0}
+                        onChange={(e) => updateItem(i, 'unit_price', Number(e.target.value))}
+                        className="w-full p-1.5 rounded bg-slate-900 border border-slate-600 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-400 mb-1">Precio total</label>
+                      <input
+                        type="number"
+                        value={item.line_total ?? 0}
+                        onChange={(e) => updateItem(i, 'line_total', Number(e.target.value))}
+                        className="w-full p-1.5 rounded bg-slate-900 border border-slate-600 text-sm"
+                      />
+                    </div>
                   </div>
                 </div>
               ))}
