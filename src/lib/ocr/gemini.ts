@@ -55,36 +55,46 @@ Esquema JSON exacto:
 }
 `.trim();
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
+  const body = {
+    contents: [
+      {
+        parts: [
+          { text: prompt },
           {
-            parts: [
-              { text: prompt },
-              {
-                inlineData: {
-                  mimeType: mimeType || 'image/jpeg',
-                  data: imageBase64,
-                },
-              },
-            ],
+            inlineData: {
+              mimeType: mimeType || 'image/jpeg',
+              data: imageBase64,
+            },
           },
         ],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json',
-        },
-      }),
-    }
-  );
+      },
+    ],
+    generationConfig: {
+      temperature: 0.1,
+      responseMimeType: 'application/json',
+    },
+  };
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Gemini error ${res.status}: ${errText}`);
+  let res: Response | null = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    if (res.ok || (res.status !== 503 && res.status !== 429)) {
+      break;
+    }
+
+    // Espera 1.5 segundos antes de reintentar si el servidor está saturado
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+
+  if (!res || !res.ok) {
+    const errText = res ? await res.text() : 'Sin respuesta';
+    throw new Error(`Gemini error ${res?.status ?? 503}: ${errText}`);
   }
 
   const data = await res.json();
