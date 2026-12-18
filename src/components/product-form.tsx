@@ -2,7 +2,8 @@ import { CATEGORIES, UNITS, unitShort, formatQty } from '@/lib/catalog';
 
 export type FormProduct = {
   id?: string; name?: string; category?: string; stock_unit?: string; min_stock?: number;
-  purchase_unit?: string | null; purchase_factor?: number; last_cost?: number | null; stock?: number;
+  purchase_unit?: string | null; purchase_factor?: number; last_cost?: number | null;
+  sale_price?: number | null; stock?: number;
 };
 
 export function ProductForm({ action, product }: { action: (fd: FormData) => Promise<void>; product?: FormProduct }) {
@@ -51,8 +52,16 @@ export function ProductForm({ action, product }: { action: (fd: FormData) => Pro
           <input id="purchase_factor" name="purchase_factor" inputMode="decimal" defaultValue={product?.purchase_factor ?? 1} className="input" /></div>
       </fieldset>
 
-      <div><label className="label" htmlFor="last_cost">Último costo por unidad de stock (COP, opcional)</label>
-        <input id="last_cost" name="last_cost" inputMode="decimal" defaultValue={product?.last_cost ?? ''} className="input" /></div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="label" htmlFor="last_cost">Precio de compra (COP)</label>
+          <input id="last_cost" name="last_cost" inputMode="decimal" defaultValue={product?.last_cost ?? ''} className="input" />
+        </div>
+        <div>
+          <label className="label" htmlFor="sale_price">Precio de venta (COP)</label>
+          <input id="sale_price" name="sale_price" inputMode="decimal" defaultValue={product?.sale_price ?? 0} className="input" />
+        </div>
+      </div>
 
       <button className="btn w-full">{editing ? 'Guardar cambios' : 'Crear producto'}</button>
     </form>
