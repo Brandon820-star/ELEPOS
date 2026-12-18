@@ -111,14 +111,49 @@ export async function POST(req: Request) {
       throw new Error(`Error guardando factura: ${receiptError?.message}`);
     }
 
-    // 4. Insertar ítems y movimientos de entrada en el inventario
+    // 4. Insertar ítems (creando productos nuevos si no existen) y movimientos de entrada
     const receiptItemsToInsert = [];
     const movementsToInsert = [];
 
     for (const item of items) {
-      if (!item.product_id) {
+      let targetProductId = item.product_id || null;
+
+      // Si no viene vinculado a un producto existente, lo buscamos por nombre o lo creamos
+      if (!targetProductId && item.raw_name?.trim()) {
+        const cleanName = item.raw_name.trim();
+        const { data: existing } = await supabase
+          .from('products')
+          .select('id')
+          .ilike('name', cleanName)
+          .maybeSingle();
+
+        if (existing) {
+          targetProductId = existing.id;
+        } else {
+          const { data: created, error: createErr } = await supabase
+            .from('products')
+            .insert({
+              name: cleanName,
+              category: item.category || 'Insumos',
+              unit: item.unit_label || 'und',
+              is_active: true,
+            })
+            .select('id')
+            .single();
+
+          if (createErr) {
+            return NextResponse.json(
+              { error: `No se pudo crear el producto "${cleanName}": ${createErr.message}` },
+              { status: 500 }
+            );
+          }
+          targetProductId = created.id;
+        }
+      }
+
+      if (!targetProductId) {
         return NextResponse.json(
-          { error: `El ítem "${item.raw_name || 'Sin nombre'}" no tiene un producto vinculado.` },
+          { error: `El ítem "${item.raw_name || 'Sin nombre'}" no tiene nombre ni producto vinculado.` },
           { status: 400 }
         );
       }
@@ -140,7 +175,7 @@ export async function POST(req: Request) {
       receiptItemsToInsert.push({
         receipt_id: receipt.id,
         raw_name: item.raw_name || 'Sin nombre',
-        product_id: item.product_id,
+        product_id: targetProductId,
         qty_purchased: qtyPurchased,
         unit_label: item.unit_label || 'unidad',
         conversion_factor: packSize,
@@ -151,13 +186,13 @@ export async function POST(req: Request) {
       });
 
       movementsToInsert.push({
-        product_id: item.product_id,
+        product_id: targetProductId,
         type: 'compra',
         quantity: qtyStock,
         reason: `Factura ${invoice_number || 'S/N'}${cleanSupplier ? ` - ${cleanSupplier}` : ''}`,
         receipt_id: receipt.id,
         user_id: user.id,
-      });   
+      });
 
       // 5. Guardar alias para futuras facturas del mismo proveedor
       if (supplierId && item.raw_name?.trim()) {
@@ -165,7 +200,7 @@ export async function POST(req: Request) {
           {
             supplier_id: supplierId,
             raw_name: item.raw_name.trim(),
-            product_id: item.product_id,
+            product_id: targetProductId,
             default_conversion_factor: packSize,
           },
           { onConflict: 'supplier_id,raw_name' }
