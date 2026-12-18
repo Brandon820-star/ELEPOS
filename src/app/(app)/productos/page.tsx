@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { requireSocio } from '@/lib/auth';
-import { loadProducts, isLow } from '@/lib/stock';
-import { categoryLabel, formatQty, unitShort } from '@/lib/catalog';
+import { loadProducts } from '@/lib/stock';
+import { categoryLabel } from '@/lib/catalog';
 
 export default async function ProductosPage({
   searchParams,
@@ -41,9 +41,7 @@ export default async function ProductosPage({
                   {p.status === 'pendiente_revision' && <span className="text-accent"> · Pendiente</span>}
                 </p>
               </div>
-              <p className={`shrink-0 font-display text-xl font-bold ${isLow(p) ? 'text-danger' : ''}`}>
-                {formatQty(p.stock)} <span className="text-sm font-normal text-muted">{unitShort(p.stock_unit)}</span>
-              </p>
+              <span className="shrink-0 text-sm text-muted">Editar →</span>
             </Link>
           </li>
         ))}
