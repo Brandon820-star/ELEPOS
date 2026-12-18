@@ -1,0 +1,60 @@
+import { requireUser } from '@/lib/auth';
+import { loadProducts, isLow } from '@/lib/stock';
+import { CATEGORIES, categoryLabel, formatQty, unitShort } from '@/lib/catalog';
+
+export default async function InventarioPage({
+  searchParams,
+}: { searchParams: Promise<{ q?: string; cat?: string; low?: string }> }) {
+  const { supabase } = await requireUser();
+  const { q = '', cat = '', low = '' } = await searchParams;
+
+  const all = (await loadProducts(supabase)).filter((p) => p.status !== 'archivado');
+  const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const items = all.filter((p) =>
+    (!q || norm(p.name).includes(norm(q))) && (!cat || p.category === cat) && (!low || isLow(p)));
+  const lowCount = all.filter(isLow).length;
+
+  return (
+    <main className="space-y-4">
+      <h1 className="font-display text-3xl font-bold">Inventario</h1>
+
+      <form className="grid grid-cols-2 gap-2" role="search">
+        <input name="q" defaultValue={q} placeholder="Buscar producto" aria-label="Buscar producto" className="input col-span-2" />
+        <select name="cat" defaultValue={cat} aria-label="Categoría" className="input">
+          <option value="">Todas las categorías</option>
+          {CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+        </select>
+        <select name="low" defaultValue={low} aria-label="Filtro de stock" className="input">
+          <option value="">Todo el stock</option>
+          <option value="1">Bajo mínimo ({lowCount})</option>
+        </select>
+        <button className="btn-quiet col-span-2 min-h-12">Filtrar</button>
+      </form>
+
+      {all.length === 0 && (
+        <p className="card text-muted">Todavía no hay productos. Un socio puede crearlos o importarlos desde Productos.</p>
+      )}
+      {all.length > 0 && items.length === 0 && <p className="card text-muted">Ningún producto coincide con el filtro.</p>}
+
+      <ul className="space-y-2">
+        {items.map((p) => (
+          <li key={p.id} className="card flex items-center justify-between gap-3 py-3">
+            <div className="min-w-0">
+              <p className="font-medium">{p.name}</p>
+              <p className="text-sm text-muted">
+                {categoryLabel(p.category)}
+                {p.status === 'pendiente_revision' && <span className="text-accent"> · Pendiente de revisión</span>}
+              </p>
+            </div>
+            <div className="text-right">
+              <p className={`font-display text-2xl font-bold ${isLow(p) ? 'text-danger' : ''}`}>
+                {formatQty(p.stock)} <span className="text-sm font-normal text-muted">{unitShort(p.stock_unit)}</span>
+              </p>
+              {isLow(p) && <p className="text-xs text-danger">Bajo mínimo ({formatQty(p.min_stock)})</p>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </main>
+  );
+}
