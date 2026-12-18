@@ -18,7 +18,7 @@ export default async function ReportesPage({
 
   let receiptsQuery = supabase
     .from('purchase_receipts')
-    .select('id, supplier_name_raw, invoice_date, total_amount, created_at')
+    .select('id, supplier_name_raw, invoice_number, invoice_date, total_amount, image_path, created_at')
     .order('invoice_date', { ascending: false });
 
   if (from) receiptsQuery = receiptsQuery.gte('invoice_date', from);
@@ -26,13 +26,26 @@ export default async function ReportesPage({
 
   const { data: receipts } = await receiptsQuery;
 
-  const totalSpent = (receipts || []).reduce(
+  // Generar URL firmada (válida 1 hora) únicamente para los registros que tienen imagen
+  const receiptsWithEvidence = await Promise.all(
+    (receipts || []).map(async (r) => {
+      if (!r.image_path) {
+        return { ...r, evidenceUrl: null };
+      }
+      const { data: signed } = await supabase.storage
+        .from('receipts')
+        .createSignedUrl(r.image_path, 3600);
+      return { ...r, evidenceUrl: signed?.signedUrl || null };
+    })
+  );
+
+  const totalSpent = receiptsWithEvidence.reduce(
     (acc, r) => acc + (Number(r.total_amount) || 0),
     0
   );
 
   const bySupplier = new Map<string, number>();
-  for (const r of receipts || []) {
+  for (const r of receiptsWithEvidence) {
     const key = r.supplier_name_raw?.trim() || 'Sin proveedor';
     bySupplier.set(key, (bySupplier.get(key) || 0) + (Number(r.total_amount) || 0));
   }
@@ -90,7 +103,7 @@ export default async function ReportesPage({
         </div>
         <div className="bg-slate-900 p-4 rounded-lg border border-slate-700">
           <p className="text-sm text-slate-400">Facturas registradas</p>
-          <p className="text-2xl font-bold mt-1">{receipts?.length ?? 0}</p>
+          <p className="text-2xl font-bold mt-1">{receiptsWithEvidence.length}</p>
         </div>
       </div>
 
@@ -104,6 +117,49 @@ export default async function ReportesPage({
               <li key={name} className="py-2 flex justify-between gap-4">
                 <span>{name}</span>
                 <span className="font-semibold">${amount.toLocaleString('es-CO')}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="bg-slate-900 p-4 rounded-lg border border-slate-700 space-y-3">
+        <h2 className="font-semibold">Historial de facturas y evidencias</h2>
+        {receiptsWithEvidence.length === 0 ? (
+          <p className="text-sm text-slate-400">No hay facturas en el rango seleccionado.</p>
+        ) : (
+          <ul className="divide-y divide-slate-800 text-sm">
+            {receiptsWithEvidence.map((r) => (
+              <li key={r.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-medium">
+                    {r.supplier_name_raw?.trim() || 'Sin proveedor'}
+                    {r.invoice_number ? ` · Factura ${r.invoice_number}` : ''}
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    Fecha: {r.invoice_date || 'Sin fecha'} · Total: ${(Number(r.total_amount) || 0).toLocaleString('es-CO')}
+                  </p>
+                </div>
+
+                {r.evidenceUrl ? (
+                  <a
+                    href={r.evidenceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-medium text-amber-400"
+                  >
+                    <img
+                      src={r.evidenceUrl}
+                      alt={`Evidencia factura ${r.invoice_number || r.id}`}
+                      className="w-8 h-8 object-cover rounded border border-slate-600"
+                    />
+                    <span>Ver evidencia</span>
+                  </a>
+                ) : (
+                  <span className="text-xs text-slate-500 italic">
+                    Sin evidencia adjunta
+                  </span>
+                )}
               </li>
             ))}
           </ul>
