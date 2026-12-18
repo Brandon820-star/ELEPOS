@@ -30,6 +30,7 @@ export async function saveProduct(formData: FormData) {
   const factor = num(formData.get('purchase_factor'), 1);
   const pUnit = String(formData.get('purchase_unit') ?? '').trim() || null;
   const cost = num(formData.get('last_cost'), null);
+  const salePrice = num(formData.get('sale_price'), 0);
   const initial = num(formData.get('initial_stock'), 0);
 
   if (!name) fail('Escribe el nombre del producto.');
@@ -38,6 +39,7 @@ export async function saveProduct(formData: FormData) {
   if (min === null || Number.isNaN(min) || min < 0) fail('El stock mínimo no es válido.');
   if (factor === null || Number.isNaN(factor) || factor <= 0) fail('El factor de compra debe ser mayor que 0.');
   if (cost !== null && (Number.isNaN(cost) || cost < 0)) fail('El costo no es válido.');
+  if (salePrice === null || Number.isNaN(salePrice) || salePrice < 0) fail('El precio de venta no es válido.');
   if (initial === null || Number.isNaN(initial) || initial < 0) fail('El stock inicial no es válido.');
 
   let productId = id;
@@ -47,9 +49,12 @@ export async function saveProduct(formData: FormData) {
     });
     if (error) fail(error.message.includes('repetido') ? 'Ya existe un producto con ese nombre.' : 'No se pudo crear el producto.');
     productId = (data as string[])[0];
+
+    // Guardar precio de venta inicial en el producto recién creado
+    await supabase.from('products').update({ sale_price: salePrice }).eq('id', productId);
   } else {
     const { error } = await supabase.from('products')
-      .update({ name, category, min_stock: min, purchase_unit: pUnit, purchase_factor: factor })
+      .update({ name, category, min_stock: min, purchase_unit: pUnit, purchase_factor: factor, sale_price: salePrice })
       .eq('id', id);
     if (error) fail(error.code === '23505' ? 'Ya existe un producto con ese nombre.' : 'No se pudo guardar.');
   }
