@@ -35,6 +35,21 @@ export async function POST(req: Request) {
       .eq('register_code', 'caja_menor')
       .eq('status', 'abierta')
       .maybeSingle();
+    
+    // Buscar turno de caja menor abierto (obligatorio para vender)
+    const { data: openShift } = await supabase
+      .from('cash_shifts')
+      .select('id')
+      .eq('register_code', 'caja_menor')
+      .eq('status', 'abierta')
+      .maybeSingle();
+
+    if (!openShift) {
+      return NextResponse.json(
+        { error: 'La caja está cerrada. Debes abrir turno en Caja antes de registrar ventas.' },
+        { status: 400 }
+      );
+    }
 
     // Obtener nombre de la mesa para auditoría
     const { data: orderRow } = await supabase
