@@ -12,6 +12,15 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }
 
+    const { data: profile, error: profileError } = await supabase
+      .from('profiles')
+      .select('active')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (profileError || !profile?.active) {
+      return NextResponse.json({ error: 'Usuario inactivo o sin perfil autorizado.' }, { status: 403 });
+    }
+
     const formData = await req.formData();
     const file = formData.get('file') as File | null;
     const payloadRaw = formData.get('payload') as string | null;

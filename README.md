@@ -5,7 +5,7 @@ gestión de usuarios, RLS y auditoría inmutable con hash encadenado.
 
 ## Puesta en marcha
 1. Crea un proyecto en Supabase (plan gratuito).
-2. En **SQL Editor** ejecuta `supabase/migrations/0001_core_auth_audit.sql`.
+2. En **SQL Editor** ejecuta las migraciones en orden: `0001_core_auth_audit.sql`, `0002_products_stock.sql` y `0003_roles_sale_price.sql`.
 3. Crea el primer socio siguiendo `supabase/seed.sql` y desactiva el registro público.
 4. Copia `.env.example` a `.env.local` y completa las 3 claves (Project Settings → API).
 5. `npm install` y `npm run dev`. Para producción, sube a Vercel con las mismas variables.
@@ -27,3 +27,12 @@ Orden en un Supabase que ya tenga tablas de pruebas:
 
 Reglas: el stock es la suma de `inventory_movements` (inmutable, nunca negativo); los costos viven en `product_costs` (solo socios);
 los productos se archivan, no se borran.
+
+
+## Nota de compatibilidad de ELEPOS
+La migración `0003_roles_sale_price.sql` agrega los roles `mesero` y `cajero`
+y el campo `products.sale_price`, que ya son utilizados por el código de la app.
+Las pantallas de caja, mesas, créditos y facturas también dependen de tablas y
+funciones de fases posteriores. Antes de instalar en una base nueva o actualizar
+una base en producción, compara el esquema real de Supabase con todas las consultas
+de `src/`; no ejecutes limpieza ni recrees tablas con datos reales.

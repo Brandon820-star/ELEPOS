@@ -18,11 +18,11 @@ export async function GET(req: Request) {
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('role')
+    .select('role, active')
     .eq('id', user.id)
     .single();
 
-  if (profile?.role !== 'socio') {
+  if (!profile?.active || profile.role !== 'socio') {
     return NextResponse.json({ error: 'Solo socios pueden exportar auditoría' }, { status: 403 });
   }
 

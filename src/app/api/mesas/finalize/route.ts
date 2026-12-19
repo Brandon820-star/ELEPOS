@@ -18,12 +18,56 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }
 
-    const { orderId, servicePercent, payments, customerName } = await req.json();
+    // Las sesiones de usuarios desactivados no deben poder ejecutar operaciones críticas.
+    const { data: profile, error: profileError } = await supabase
+      .from('profiles')
+      .select('active')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (profileError || !profile?.active) {
+      return NextResponse.json({ error: 'Usuario inactivo o sin perfil autorizado.' }, { status: 403 });
+    }
+
+    let body: any;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: 'El cuerpo de la solicitud no es JSON válido.' }, { status: 400 });
+    }
+    const { orderId, servicePercent, payments, customerName } = body ?? {};
     const pct = Number(servicePercent);
 
     if (!orderId || ![0, 10, 15, 20].includes(pct)) {
       return NextResponse.json(
         { error: 'Datos inválidos para finalizar la venta.' },
+        { status: 400 }
+      );
+    }
+
+    // Validar todos los datos de pago ANTES de finalizar la orden o descontar inventario.
+    // Así una solicitud inválida no puede dejar una venta finalizada sin pagos.
+    const allowedMethods = new Set<PaymentInput['method']>([
+      'efectivo', 'transferencia', 'tarjeta', 'qr', 'credito',
+    ]);
+    if (payments !== undefined && !Array.isArray(payments)) {
+      return NextResponse.json({ error: 'El formato de los pagos no es válido.' }, { status: 400 });
+    }
+    const requestedPayments = Array.isArray(payments) ? payments : [];
+    for (const payment of requestedPayments) {
+      const amount = Number(payment?.amount);
+      if (!allowedMethods.has(payment?.method) || !Number.isFinite(amount) || amount <= 0) {
+        return NextResponse.json(
+          { error: 'Cada pago debe tener un método permitido y un monto mayor que cero.' },
+          { status: 400 }
+        );
+      }
+    }
+    const requestedCredit = requestedPayments
+      .filter((payment: any) => payment.method === 'credito')
+      .reduce((sum: number, payment: any) => sum + Math.round(Number(payment.amount)), 0);
+    if (requestedCredit > 0 && !String(customerName || '').trim()) {
+      return NextResponse.json(
+        { error: 'Debes indicar el nombre del cliente para registrar un crédito.' },
         { status: 400 }
       );
     }
@@ -49,7 +93,46 @@ export async function POST(req: Request) {
       .select('id, tables(name)')
       .eq('id', orderId)
       .maybeSingle();
+    if (!orderRow) {
+      return NextResponse.json({ error: 'No se encontró la cuenta que se intenta cobrar.' }, { status: 404 });
+    }
     const tableName = (orderRow as any)?.tables?.name || 'Mesa';
+
+    // Recalcular el total esperado desde los ítems en servidor antes de ejecutar
+    // la RPC que finaliza la orden y descuenta inventario.
+    const { data: orderItems, error: itemsError } = await supabase
+      .from('table_order_items')
+      .select('quantity, unit_price_snapshot, status')
+      .eq('order_id', orderId)
+      .neq('status', 'eliminado');
+    if (itemsError) {
+      return NextResponse.json({ error: 'No se pudieron validar los ítems de la cuenta.' }, { status: 500 });
+    }
+    const subtotalExpected = (orderItems || []).reduce((sum, item: any) => {
+      const quantity = Number(item.quantity);
+      const unitPrice = Number(item.unit_price_snapshot);
+      if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitPrice) || unitPrice < 0) {
+        return Number.NaN;
+      }
+      return sum + quantity * unitPrice;
+    }, 0);
+    if (!Number.isFinite(subtotalExpected)) {
+      return NextResponse.json({ error: 'La cuenta contiene cantidades o precios inválidos.' }, { status: 400 });
+    }
+    const expectedTotal = subtotalExpected + Math.round(subtotalExpected * (pct / 100));
+    const preflightPayments: PaymentInput[] = requestedPayments.length
+      ? requestedPayments.map((payment: any) => ({
+          method: payment.method as PaymentInput['method'],
+          amount: Math.round(Number(payment.amount)),
+        }))
+      : expectedTotal > 0 ? [{ method: 'efectivo', amount: expectedTotal }] : [];
+    const preflightSum = preflightPayments.reduce((sum, payment) => sum + payment.amount, 0);
+    if (expectedTotal > 0 && Math.abs(preflightSum - expectedTotal) > 1) {
+      return NextResponse.json(
+        { error: `La suma de los pagos ($${preflightSum.toLocaleString('es-CO')}) no coincide con el total ($${expectedTotal.toLocaleString('es-CO')}).` },
+        { status: 400 }
+      );
+    }
 
     // 1. Finalizar venta y descontar inventario una sola vez vía RPC
     const { data, error } = await supabase.rpc('finalize_sale_and_deduct_inventory', {
@@ -68,17 +151,28 @@ export async function POST(req: Request) {
       );
     }
 
-    const total = Number(data.total || 0);
+    const total = Number(data.total);
+    if (!Number.isFinite(total) || total < 0) {
+      return NextResponse.json(
+        { error: 'La venta se finalizó, pero el servidor devolvió un total inválido. Requiere revisión administrativa.' },
+        { status: 500 }
+      );
+    }
+
+    if (Math.abs(total - expectedTotal) > 1) {
+      return NextResponse.json(
+        { error: 'La venta fue finalizada, pero el total calculado no coincide con la prevalidación. Bloquea nuevos intentos y solicita conciliación administrativa.' },
+        { status: 500 }
+      );
+    }
 
     // 2. Normalizar pagos
     const cleanPayments: PaymentInput[] =
-      Array.isArray(payments) && payments.length > 0
-        ? payments
-            .map((p: any) => ({
-              method: p.method,
-              amount: Math.round(Number(p.amount) || 0),
-            }))
-            .filter((p) => p.amount > 0)
+      requestedPayments.length > 0
+        ? requestedPayments.map((p: any) => ({
+            method: p.method as PaymentInput['method'],
+            amount: Math.round(Number(p.amount)),
+          }))
         : total > 0
           ? [{ method: 'efectivo', amount: total }]
           : [];
@@ -96,13 +190,6 @@ export async function POST(req: Request) {
     const creditTotal = cleanPayments
       .filter((p) => p.method === 'credito')
       .reduce((acc, p) => acc + p.amount, 0);
-
-    if (creditTotal > 0 && !String(customerName || '').trim()) {
-      return NextResponse.json(
-        { error: 'Debes indicar el nombre del cliente para registrar un crédito.' },
-        { status: 400 }
-      );
-    }
 
     // 3. Registrar pagos y movimientos de caja
     for (const p of cleanPayments) {

@@ -21,13 +21,13 @@ export async function POST(req: Request) {
     }
 
     // 1. Verificar rol (solo socio o cajero pueden ejecutar eliminación con PIN)
-    const { data: profile } = await supabase
+    const { data: profile, error: profileError } = await supabase
       .from('profiles')
-      .select('role')
+      .select('role, active')
       .eq('id', user.id)
       .maybeSingle();
 
-    if (!profile || !['socio', 'cajero'].includes(profile.role)) {
+    if (profileError || !profile?.active || !['socio', 'cajero'].includes(profile.role)) {
       return NextResponse.json(
         { error: 'No tienes permiso para autorizar eliminaciones.' },
         { status: 403 }
