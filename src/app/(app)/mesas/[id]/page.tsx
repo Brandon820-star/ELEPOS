@@ -142,6 +142,26 @@ export default function MesaDetallePage() {
     await supabase.from('table_order_items').update({ status: 'eliminado' }).eq('id', itemId);
     await loadAll();
   }
+  
+  async function voidCommandedItem(itemId: string) {
+    const pin = window.prompt('Ingresa la clave de gerencia para eliminar este producto comandado:');
+    if (!pin) return;
+    const reason = window.prompt('Motivo de la eliminación (opcional):') || '';
+
+    setMsg(null);
+    const res = await fetch('/api/mesas/void-item', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemId, pin, reason }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setMsg(data.error || 'No se pudo eliminar el producto.');
+      return;
+    }
+    setMsg('Producto eliminado con autorización de gerencia (registrado en auditoría).');
+    await loadAll();
+  }
 
   async function finalizeSale() {
     if (!orderId) return;
@@ -270,6 +290,24 @@ export default function MesaDetallePage() {
                       className="text-xs text-red-400 hover:underline"
                     >
                       Quitar
+                    </button>
+                  )}
+                  {it.status === 'borrador' && (
+                    <button
+                      type="button"
+                      onClick={() => removeDraftItem(it.id)}
+                      className="text-xs text-red-400 hover:underline"
+                    >
+                      Quitar
+                    </button>
+                  )}
+                  {(it.status === 'comandado' || it.status === 'preparado') && (
+                    <button
+                      type="button"
+                      onClick={() => void voidCommandedItem(it.id)}
+                      className="text-xs text-amber-400 hover:underline"
+                    >
+                      Anular (PIN)
                     </button>
                   )}
                 </div>
