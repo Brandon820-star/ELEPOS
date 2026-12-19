@@ -41,18 +41,17 @@ type Movement = {
 export default function CajaPage() {
   const supabase = createClient();
   const [companyName, setCompanyName] = useState('ELEPOS');
-  const [defaultBase, setDefaultBase] = useState(100000);
   const [minorBalance, setMinorBalance] = useState(0);
   const [majorBalance, setMajorBalance] = useState(0);
   const [openShift, setOpenShift] = useState<Shift | null>(null);
   const [lastShifts, setLastShifts] = useState<Shift[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
+  const [openingBaseInput, setOpeningBaseInput] = useState('');
   const [countedCash, setCountedCash] = useState('');
   const [closeNotes, setCloseNotes] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
-  // Resumen en vivo del turno abierto
   const [live, setLive] = useState({
     cashSales: 0,
     transferSales: 0,
@@ -68,7 +67,7 @@ export default function CajaPage() {
   async function loadAll() {
     const [{ data: settings }, { data: regs }, { data: shifts }, { data: movs }] =
       await Promise.all([
-        supabase.from('app_settings').select('key, value').in('key', ['company_name', 'petty_cash_base']),
+        supabase.from('app_settings').select('key, value').eq('key', 'company_name'),
         supabase.from('cash_registers').select('code, balance'),
         supabase.from('cash_shifts').select('*').order('opened_at', { ascending: false }).limit(10),
         supabase.from('cash_movements').select('*').order('created_at', { ascending: false }).limit(30),
@@ -76,7 +75,6 @@ export default function CajaPage() {
 
     for (const s of settings || []) {
       if (s.key === 'company_name' && s.value) setCompanyName(String(s.value));
-      if (s.key === 'petty_cash_base') setDefaultBase(Number(s.value) || 100000);
     }
 
     for (const r of regs || []) {
@@ -129,6 +127,12 @@ export default function CajaPage() {
   }, []);
 
   async function openCashShift() {
+    const baseAmount = Math.round(Number(openingBaseInput.replace(',', '.')) || 0);
+    if (baseAmount < 0 || openingBaseInput.trim() === '') {
+      setMsg('Ingresa la base inicial de efectivo antes de abrir la caja.');
+      return;
+    }
+
     setBusy(true);
     setMsg(null);
     const {
@@ -144,8 +148,8 @@ export default function CajaPage() {
       .insert({
         register_code: 'caja_menor',
         opened_by: user.id,
-        opening_base: defaultBase,
-        opening_balance: defaultBase,
+        opening_base: baseAmount,
+        opening_balance: baseAmount,
         status: 'abierta',
       })
       .select('id')
@@ -159,7 +163,7 @@ export default function CajaPage() {
 
     await supabase
       .from('cash_registers')
-      .update({ balance: defaultBase, updated_at: new Date().toISOString() })
+      .update({ balance: baseAmount, updated_at: new Date().toISOString() })
       .eq('code', 'caja_menor');
 
     await supabase.from('cash_movements').insert({
@@ -167,18 +171,19 @@ export default function CajaPage() {
       register_code: 'caja_menor',
       movement_type: 'apertura',
       payment_method: 'efectivo',
-      amount: defaultBase,
+      amount: baseAmount,
       concept: 'Apertura de turno con base inicial',
       created_by: user.id,
     });
 
     await logAudit(supabase, {
       actorId: user.id,
-      actionSummary: `abrió caja con base de $${defaultBase.toLocaleString('es-CO')}`,
+      actionSummary: `abrió caja con base de $${baseAmount.toLocaleString('es-CO')}`,
       entityType: 'cash_shift',
       entityId: shift.id,
     });
 
+    setOpeningBaseInput('');
     setMsg('Turno de caja abierto.');
     await loadAll();
     setBusy(false);
@@ -244,7 +249,6 @@ export default function CajaPage() {
       return;
     }
 
-    // Traslado del excedente a caja mayor
     if (surplus > 0) {
       await supabase.from('cash_movements').insert([
         {
@@ -339,9 +343,17 @@ export default function CajaPage() {
       {!openShift ? (
         <div className="bg-slate-900 p-4 rounded-xl border border-slate-700 space-y-3">
           <h2 className="font-semibold">Caja cerrada</h2>
-          <p className="text-sm text-muted">
-            Base configurada para apertura: <strong>${defaultBase.toLocaleString('es-CO')}</strong>.
-          </p>
+          <label className="label" htmlFor="opening_base_input">
+            Base inicial de efectivo (COP)
+          </label>
+          <input
+            id="opening_base_input"
+            inputMode="decimal"
+            value={openingBaseInput}
+            onChange={(e) => setOpeningBaseInput(e.target.value)}
+            placeholder="Ej. 100000"
+            className="input"
+          />
           <button
             type="button"
             disabled={busy}
