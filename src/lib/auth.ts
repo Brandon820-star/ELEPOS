@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 
-export type Role = 'socio' | 'bartender';
+export type Role = 'socio' | 'bartender' | 'mesero' | 'cajero';
 export type Profile = { id: string; email: string; full_name: string; role: Role; active: boolean };
 
 /** Sesión + perfil. Redirige a login si no hay sesión, o cierra sesión si el usuario fue desactivado. */
