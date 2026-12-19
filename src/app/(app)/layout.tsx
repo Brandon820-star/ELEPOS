@@ -21,6 +21,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (['socio', 'mesero', 'cajero'].includes(profile.role)) {
     items.push({ href: '/mesas', label: 'Mesas' });
   }
+  
+  if (['socio', 'bartender'].includes(profile.role)) {
+    items.push({ href: '/bartender', label: 'Barra' });
+  }
 
   if (profile.role === 'socio') {
     items.push(
