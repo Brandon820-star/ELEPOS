@@ -181,16 +181,6 @@ export default function ConfiguracionPage() {
         <h2 className="font-semibold pt-2 border-t border-slate-800">Caja y seguridad</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
           <div>
-            <label className="label" htmlFor="petty_cash_base">Base inicial de caja menor (COP)</label>
-            <input
-              id="petty_cash_base"
-              inputMode="decimal"
-              value={form.petty_cash_base ?? '100000'}
-              onChange={(e) => setForm((p) => ({ ...p, petty_cash_base: e.target.value }))}
-              className="input"
-            />
-          </div>
-          <div>
             <label className="label" htmlFor="management_pin">Clave de gerencia (PIN)</label>
             <input
               id="management_pin"
