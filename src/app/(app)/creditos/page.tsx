@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
@@ -67,7 +67,6 @@ export default function CreditosPage() {
       .eq('status', 'abierta')
       .maybeSingle();
 
-    // 1. Insertar abono
     const { error: payErr } = await supabase.from('credit_payments').insert({
       credit_id: c.id,
       shift_id: openShift?.id ?? null,
@@ -81,7 +80,6 @@ export default function CreditosPage() {
       return;
     }
 
-    // 2. Actualizar deuda
     const newPaid = Number(c.paid_amount) + amount;
     const newPending = Math.max(0, Number(c.original_amount) - newPaid);
     const newStatus = newPending === 0 ? 'pagado' : 'parcial';
@@ -96,7 +94,6 @@ export default function CreditosPage() {
       })
       .eq('id', c.id);
 
-    // 3. Registrar ingreso en caja correspondiente
     const registerCode = payMethod === 'efectivo' ? 'caja_menor' : 'caja_mayor';
     await supabase.from('cash_movements').insert({
       shift_id: openShift?.id ?? null,
