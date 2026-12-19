@@ -1,13 +1,14 @@
 'use server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { requireSocio } from '@/lib/auth';
+import { requireSocio, type Role } from '@/lib/auth';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 const back = (kind: 'error' | 'ok', msg: string): never =>
   redirect(`/usuarios?${kind}=${encodeURIComponent(msg)}`);
 
-const isRole = (v: string): v is 'socio' | 'bartender' => v === 'socio' || v === 'bartender';
+const VALID_ROLES: readonly Role[] = ['socio', 'bartender', 'mesero', 'cajero'];
+const isRole = (v: string): v is Role => VALID_ROLES.includes(v as Role);
 
 export async function createUser(formData: FormData) {
   const { supabase } = await requireSocio();
@@ -25,7 +26,7 @@ export async function createUser(formData: FormData) {
   if (error || !data.user) back('error', 'No se pudo crear la cuenta. ¿El correo ya existe?');
 
   const { error: pErr } = await supabase.rpc('create_profile', {
-    p_id: data!.user!.id, p_email: email, p_full_name: name, p_role: role as 'socio' | 'bartender',
+    p_id: data!.user!.id, p_email: email, p_full_name: name, p_role: role as Role,
   });
   if (pErr) {
     await admin.auth.admin.deleteUser(data!.user!.id);
@@ -56,7 +57,7 @@ export async function setUserRole(formData: FormData) {
   const role = String(formData.get('role'));
   if (!isRole(role)) back('error', 'Rol no válido.');
 
-  const { error } = await supabase.from('profiles').update({ role: role as 'socio' | 'bartender' }).eq('id', id);
+  const { error } = await supabase.from('profiles').update({ role: role as Role }).eq('id', id);
   if (error) back('error', error.message.includes('al menos un socio') ? 'Debe quedar al menos un socio activo.' : 'No se pudo cambiar el rol.');
   revalidatePath('/usuarios');
   back('ok', 'Rol actualizado.');

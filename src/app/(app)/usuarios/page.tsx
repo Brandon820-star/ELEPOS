@@ -32,6 +32,8 @@ export default async function UsuariosPage({
           <div><label className="label" htmlFor="role">Rol</label>
             <select id="role" name="role" defaultValue="bartender" className="input">
               <option value="bartender">Bartender</option>
+              <option value="mesero">Mesero</option>
+              <option value="cajero">Cajero</option>
               <option value="socio">Socio</option>
             </select></div>
           <button className="btn w-full">Crear usuario</button>
@@ -56,6 +58,8 @@ export default async function UsuariosPage({
                 <input type="hidden" name="id" value={u.id} />
                 <select name="role" defaultValue={u.role} aria-label={`Rol de ${u.full_name}`} className="input min-h-10 w-auto py-0 text-sm">
                   <option value="bartender">Bartender</option>
+                  <option value="mesero">Mesero</option>
+                  <option value="cajero">Cajero</option>
                   <option value="socio">Socio</option>
                 </select>
                 <button className="btn-quiet">Cambiar rol</button>
