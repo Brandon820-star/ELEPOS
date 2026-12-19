@@ -16,6 +16,16 @@ type OrderItem = {
   status: 'borrador' | 'comandado' | 'preparado' | 'eliminado';
 };
 
+type PayMethod = 'efectivo' | 'transferencia' | 'tarjeta' | 'qr' | 'credito';
+
+const METHOD_LABELS: Record<PayMethod, string> = {
+  efectivo: 'Efectivo',
+  transferencia: 'Transferencia',
+  tarjeta: 'Tarjeta',
+  qr: 'QR',
+  credito: 'Crédito',
+};
+
 export default function MesaDetallePage() {
   const { id: tableId } = useParams<{ id: string }>();
   const supabase = createClient();
@@ -29,6 +39,18 @@ export default function MesaDetallePage() {
   const [notes, setNotes] = useState('');
   const [servicePct, setServicePct] = useState<number>(10);
   const [showPrecuenta, setShowPrecuenta] = useState(false);
+
+  // Estado de cobro con múltiples métodos
+  const [showCheckout, setShowCheckout] = useState(false);
+  const [payments, setPayments] = useState<Record<PayMethod, string>>({
+    efectivo: '',
+    transferencia: '',
+    tarjeta: '',
+    qr: '',
+    credito: '',
+  });
+  const [customerName, setCustomerName] = useState('');
+
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -106,7 +128,7 @@ export default function MesaDetallePage() {
       order_id: activeId,
       product_id: prod.id,
       product_name_snapshot: prod.name,
-      unit_price_snapshot: prod.sale_price, // Precio congelado en este momento
+      unit_price_snapshot: prod.sale_price,
       quantity: qty,
       notes: notes.trim() || null,
       status: 'borrador',
@@ -142,7 +164,7 @@ export default function MesaDetallePage() {
     await supabase.from('table_order_items').update({ status: 'eliminado' }).eq('id', itemId);
     await loadAll();
   }
-  
+
   async function voidCommandedItem(itemId: string) {
     const pin = window.prompt('Ingresa la clave de gerencia para eliminar este producto comandado:');
     if (!pin) return;
@@ -159,31 +181,8 @@ export default function MesaDetallePage() {
       setMsg(data.error || 'No se pudo eliminar el producto.');
       return;
     }
-    setMsg('Producto eliminado con autorización de gerencia (registrado en auditoría).');
+    setMsg('Producto eliminado con autorización de gerencia.');
     await loadAll();
-  }
-
-  async function finalizeSale() {
-    if (!orderId) return;
-    setBusy(true);
-    setMsg(null);
-    try {
-      const res = await fetch('/api/mesas/finalize', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId, servicePercent: servicePct }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Error al cobrar');
-
-      setMsg(`Venta finalizada. Total cobrado: $${Number(data.total).toLocaleString('es-CO')}`);
-      setShowPrecuenta(false);
-      await loadAll();
-    } catch (err: any) {
-      setMsg(err?.message || 'Error al finalizar venta.');
-    } finally {
-      setBusy(false);
-    }
   }
 
   const subtotal = items.reduce(
@@ -193,6 +192,79 @@ export default function MesaDetallePage() {
   const serviceAmount = Math.round(subtotal * (servicePct / 100));
   const total = subtotal + serviceAmount;
   const hasDraft = items.some((it) => it.status === 'borrador');
+
+  const paymentList = (Object.keys(METHOD_LABELS) as PayMethod[])
+    .map((m) => ({
+      method: m,
+      amount: Math.round(Number((payments[m] || '').replace(',', '.')) || 0),
+    }))
+    .filter((p) => p.amount > 0);
+
+  const sumPayments = paymentList.reduce((acc, p) => acc + p.amount, 0);
+  const remaining = total - sumPayments;
+  const creditAmount = paymentList
+    .filter((p) => p.method === 'credito')
+    .reduce((acc, p) => acc + p.amount, 0);
+
+  function fillAllWith(method: PayMethod) {
+    setPayments({
+      efectivo: '',
+      transferencia: '',
+      tarjeta: '',
+      qr: '',
+      credito: '',
+      [method]: String(total),
+    });
+  }
+
+  function openCheckoutPanel() {
+    setShowCheckout(true);
+    if (sumPayments === 0 && total > 0) {
+      fillAllWith('efectivo');
+    }
+  }
+
+  async function finalizeSale() {
+    if (!orderId) return;
+    if (total > 0 && Math.abs(sumPayments - total) > 1) {
+      setMsg(
+        `La suma de los pagos ($${sumPayments.toLocaleString('es-CO')}) debe ser igual al total ($${total.toLocaleString('es-CO')}).`
+      );
+      return;
+    }
+    if (creditAmount > 0 && !customerName.trim()) {
+      setMsg('Ingresa el nombre del cliente para registrar el crédito.');
+      return;
+    }
+
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch('/api/mesas/finalize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId,
+          servicePercent: servicePct,
+          payments: paymentList,
+          customerName: customerName.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Error al cobrar');
+
+      setMsg(`Venta finalizada. Total: $${Number(data.total).toLocaleString('es-CO')}`);
+      setShowPrecuenta(false);
+      setShowCheckout(false);
+      setCustomerName('');
+      setPayments({ efectivo: '', transferencia: '', tarjeta: '', qr: '', credito: '' });
+      await loadAll();
+    } catch (err: any) {
+      setMsg(err?.message || 'Error al finalizar venta.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <div className="max-w-3xl mx-auto space-y-5">
@@ -292,15 +364,6 @@ export default function MesaDetallePage() {
                       Quitar
                     </button>
                   )}
-                  {it.status === 'borrador' && (
-                    <button
-                      type="button"
-                      onClick={() => removeDraftItem(it.id)}
-                      className="text-xs text-red-400 hover:underline"
-                    >
-                      Quitar
-                    </button>
-                  )}
                   {(it.status === 'comandado' || it.status === 'preparado') && (
                     <button
                       type="button"
@@ -327,7 +390,7 @@ export default function MesaDetallePage() {
         )}
       </div>
 
-      {/* Precuenta y cobro */}
+      {/* Precuenta y cobro con múltiples métodos */}
       {items.length > 0 && (
         <div className="bg-slate-900 p-4 rounded-xl border border-slate-700 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -375,13 +438,93 @@ export default function MesaDetallePage() {
             </button>
             <button
               type="button"
-              onClick={finalizeSale}
-              disabled={busy}
-              className="py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-black font-bold text-sm"
+              onClick={openCheckoutPanel}
+              className="py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-black font-bold text-sm"
             >
-              {busy ? 'Finalizando...' : 'Finalizar venta y cobrar'}
+              Cobrar / Métodos de pago
             </button>
           </div>
+
+          {showCheckout && (
+            <div className="mt-3 p-4 rounded-xl bg-slate-800/80 border border-emerald-500/40 space-y-3 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-bold text-emerald-300">Selecciona uno o varios métodos de pago</h3>
+                <button
+                  type="button"
+                  onClick={() => setShowCheckout(false)}
+                  className="text-xs text-slate-400 hover:underline"
+                >
+                  Cerrar
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {(Object.keys(METHOD_LABELS) as PayMethod[]).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => fillAllWith(m)}
+                    className="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-700 border border-slate-600 text-xs"
+                  >
+                    Todo a {METHOD_LABELS[m]}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {(Object.keys(METHOD_LABELS) as PayMethod[]).map((m) => (
+                  <label key={m} className="flex items-center justify-between gap-2 bg-slate-900 p-2 rounded-lg border border-slate-700">
+                    <span className="text-xs font-medium">{METHOD_LABELS[m]}</span>
+                    <input
+                      inputMode="decimal"
+                      placeholder="0"
+                      value={payments[m]}
+                      onChange={(e) =>
+                        setPayments((prev) => ({ ...prev, [m]: e.target.value }))
+                      }
+                      className="w-28 p-1.5 rounded bg-slate-800 border border-slate-600 text-right text-xs"
+                    />
+                  </label>
+                ))}
+              </div>
+
+              {creditAmount > 0 && (
+                <div>
+                  <label className="text-xs font-semibold text-amber-300 block mb-1">
+                    Nombre del cliente (obligatorio para Crédito)
+                  </label>
+                  <input
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="Ej. Juan Pérez"
+                    className="w-full p-2 rounded-lg bg-slate-900 border border-amber-500/60 text-sm"
+                  />
+                </div>
+              )}
+
+              <div className="flex justify-between text-xs pt-2 border-t border-slate-700">
+                <span>
+                  Suma pagos: <strong>${sumPayments.toLocaleString('es-CO')}</strong>
+                </span>
+                <span className={remaining === 0 ? 'text-emerald-400 font-bold' : 'text-amber-400 font-bold'}>
+                  {remaining === 0
+                    ? 'Cuadra exacto'
+                    : remaining > 0
+                      ? `Falta: $${remaining.toLocaleString('es-CO')}`
+                      : `Sobra: $${Math.abs(remaining).toLocaleString('es-CO')}`}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                disabled={busy || (total > 0 && Math.abs(remaining) > 1)}
+                onClick={finalizeSale}
+                className="w-full py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-black font-bold text-sm"
+              >
+                {busy ? 'Finalizando...' : 'Confirmar cobro y cerrar mesa'}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>
