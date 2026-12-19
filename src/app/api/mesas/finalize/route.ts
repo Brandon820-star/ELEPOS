@@ -29,16 +29,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'No tienes permisos para cobrar cuentas.' }, { status: 403 });
     }
 
-    // Las sesiones de usuarios desactivados no deben poder ejecutar operaciones críticas.
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('active')
-      .eq('id', user.id)
-      .maybeSingle();
-    if (profileError || !profile?.active) {
-      return NextResponse.json({ error: 'Usuario inactivo o sin perfil autorizado.' }, { status: 403 });
-    }
-
     let body: any;
     try {
       body = await req.json();
