@@ -1,32 +1,89 @@
-import type { Metadata, Viewport } from 'next';
-import { Bricolage_Grotesque, Figtree } from 'next/font/google';
-import './globals.css';
-import { RegisterSW } from '@/components/register-sw';
+import { requireUser } from '@/lib/auth';
+import { Nav } from '@/components/nav';
 
-const display = Bricolage_Grotesque({ subsets: ['latin'], variable: '--font-display' });
-const body = Figtree({ subsets: ['latin'], variable: '--font-body' });
-
-export const metadata: Metadata = {
-  title: 'Inventario del bar',
-  description: 'Control de inventario, entradas por factura y auditoría.',
-  appleWebApp: { capable: true, title: 'Inventario', statusBarStyle: 'black-translucent' },
-  icons: { apple: '/icons/icon-192.png' },
+const ROLE_LABELS: Record<string, string> = {
+  socio: 'Socio',
+  bartender: 'Bartender',
+  mesero: 'Mesero',
+  cajero: 'Cajero',
 };
 
-export const viewport: Viewport = {
-  themeColor: '#14181B',
-  width: 'device-width',
-  initialScale: 1,
-  viewportFit: 'cover',
-};
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const { supabase, profile } = await requireUser();
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+  // Leer nombre comercial y logo de la empresa desde configuración centralizada
+  const { data: settingsRows } = await supabase
+    .from('app_settings')
+    .select('key, value')
+    .in('key', ['company_name', 'business_logo_path']);
+
+  const settings = new Map<string, string>();
+  for (const r of settingsRows || []) {
+    settings.set(r.key, String(r.value ?? ''));
+  }
+
+  const companyName = settings.get('company_name')?.trim() || 'ELEPOS';
+  const businessLogoPath = settings.get('business_logo_path')?.trim() || '';
+
+  let businessLogoUrl: string | null = null;
+  if (businessLogoPath) {
+    const { data: signed } = await supabase.storage
+      .from('receipts')
+      .createSignedUrl(businessLogoPath, 3600);
+    businessLogoUrl = signed?.signedUrl || null;
+  }
+
+  const items = [
+    { href: '/', label: 'Inicio' },
+    { href: '/inventario', label: 'Inventario' },
+    { href: '/facturas/nueva', label: 'Facturas' },
+  ];
+
+  if (['socio', 'mesero', 'cajero'].includes(profile.role)) {
+    items.push({ href: '/mesas', label: 'Mesas' });
+  }
+
+  if (['socio', 'bartender'].includes(profile.role)) {
+    items.push({ href: '/bartender', label: 'Barra' });
+  }
+
+  if (profile.role === 'socio') {
+    items.push(
+      { href: '/productos', label: 'Productos' },
+      { href: '/reportes', label: 'Reportes' },
+      { href: '/usuarios', label: 'Usuarios' },
+      { href: '/auditoria', label: 'Auditoría' },
+      { href: '/configuracion', label: 'Configuración' },
+    );
+  }
+
   return (
-    <html lang="es-CO" className={`${display.variable} ${body.variable}`}>
-      <body className="min-h-dvh font-sans antialiased">
-        {children}
-        <RegisterSW />
-      </body>
-    </html>
+    <div className="mx-auto min-h-dvh max-w-3xl px-4 pb-24 pt-[max(1rem,env(safe-area-inset-top))] md:pb-10">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          {businessLogoUrl && (
+            <img
+              src={businessLogoUrl}
+              alt={companyName}
+              className="h-9 w-auto object-contain rounded"
+            />
+          )}
+          <div>
+            <p className="font-display text-xl font-bold">{companyName}</p>
+            <p className="text-sm text-muted">
+              {profile.full_name} · {ROLE_LABELS[profile.role] || profile.role}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="hidden md:block"><Nav items={items} /></div>
+          <form action="/auth/signout" method="post">
+            <button className="btn-quiet" type="submit">Salir</button>
+          </form>
+        </div>
+      </header>
+      {children}
+      <div className="md:hidden"><Nav items={items} /></div>
+    </div>
   );
 }
