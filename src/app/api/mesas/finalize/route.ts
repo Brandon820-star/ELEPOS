@@ -28,14 +28,6 @@ export async function POST(req: Request) {
       );
     }
 
-    // Buscar turno de caja menor abierto (si existe)
-    const { data: openShift } = await supabase
-      .from('cash_shifts')
-      .select('id')
-      .eq('register_code', 'caja_menor')
-      .eq('status', 'abierta')
-      .maybeSingle();
-    
     // Buscar turno de caja menor abierto (obligatorio para vender)
     const { data: openShift } = await supabase
       .from('cash_shifts')
@@ -78,7 +70,7 @@ export async function POST(req: Request) {
 
     const total = Number(data.total || 0);
 
-    // 2. Normalizar pagos (si el cliente no envió arreglo, se asume todo en efectivo)
+    // 2. Normalizar pagos
     const cleanPayments: PaymentInput[] =
       Array.isArray(payments) && payments.length > 0
         ? payments
@@ -116,7 +108,7 @@ export async function POST(req: Request) {
     for (const p of cleanPayments) {
       await supabase.from('order_payments').insert({
         order_id: orderId,
-        shift_id: openShift?.id ?? null,
+        shift_id: openShift.id,
         method: p.method,
         amount: p.amount,
         reconciled: p.method === 'efectivo',
@@ -125,7 +117,7 @@ export async function POST(req: Request) {
 
       if (p.method === 'efectivo') {
         await supabase.from('cash_movements').insert({
-          shift_id: openShift?.id ?? null,
+          shift_id: openShift.id,
           register_code: 'caja_menor',
           movement_type: 'venta',
           payment_method: 'efectivo',
@@ -152,9 +144,8 @@ export async function POST(req: Request) {
             .eq('code', 'caja_menor');
         }
       } else if (p.method !== 'credito') {
-        // transferencia, tarjeta, qr -> caja_mayor (fondos electrónicos)
         await supabase.from('cash_movements').insert({
-          shift_id: openShift?.id ?? null,
+          shift_id: openShift.id,
           register_code: 'caja_mayor',
           movement_type: 'venta',
           payment_method: p.method,
