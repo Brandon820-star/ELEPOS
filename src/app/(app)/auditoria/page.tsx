@@ -1,54 +1,91 @@
-import { requireSocio } from '@/lib/auth';
-import { formatDateTime } from '@/lib/format';
+'use client';
 
-type Row = {
-  id: number; occurred_at: string; user_name: string; action: string;
-  table_name: string; record_id: string | null;
-  old_data: Record<string, unknown> | null; new_data: Record<string, unknown> | null;
+import { useEffect, useState } from 'react';
+import { createClient } from '@/lib/supabase/client';
+
+type AuditRow = {
+  id: string;
+  actor_name: string;
+  action_summary: string;
+  entity_type: string;
+  entity_id: string | null;
+  metadata: Record<string, any>;
+  created_at: string;
 };
 
-const ACTION: Record<string, string> = { INSERT: 'Creó', UPDATE: 'Editó', DELETE: 'Eliminó', EVENT: 'Evento' };
+export default function AuditoriaPage() {
+  const supabase = createClient();
+  const [logs, setLogs] = useState<AuditRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
-/** Campos cambiados: { campo: [antes, después] } */
-function changes(r: Row): [string, unknown, unknown][] {
-  const o = r.old_data ?? {}, n = r.new_data ?? {};
-  const keys = Array.from(new Set([...Object.keys(o), ...Object.keys(n)]))
-    .filter((k) => k !== 'updated_at');
-  if (r.action === 'UPDATE') return keys.filter((k) => JSON.stringify(o[k]) !== JSON.stringify(n[k])).map((k) => [k, o[k], n[k]]);
-  return keys.map((k) => [k, o[k], n[k]]);
-}
-
-const show = (v: unknown) => (v === undefined || v === null ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
-
-export default async function AuditoriaPage() {
-  const { supabase } = await requireSocio();
-  const { data } = await supabase.from('audit_log').select('*').order('id', { ascending: false }).limit(100);
-  const rows = (data ?? []) as Row[];
+  useEffect(() => {
+    async function load() {
+      const { data } = await supabase
+        .from('app_audit_logs')
+        .select('id, actor_name, action_summary, entity_type, entity_id, metadata, created_at')
+        .order('created_at', { ascending: false })
+        .limit(100);
+      setLogs((data as AuditRow[]) || []);
+      setLoading(false);
+    }
+    void load();
+  }, []);
 
   return (
     <main className="space-y-4">
       <div>
         <h1 className="font-display text-3xl font-bold">Auditoría</h1>
-        <p className="text-sm text-muted">Últimos 100 movimientos. Este historial no se puede editar ni borrar.</p>
+        <p className="text-sm text-muted">
+          Historial de operaciones del establecimiento. Pulsa un registro para ver el detalle técnico.
+        </p>
       </div>
-      {rows.length === 0 && <p className="card text-muted">Todavía no hay registros.</p>}
-      {rows.map((r) => (
-        <article key={r.id} className="card text-sm">
-          <p className="font-medium">
-            {r.user_name} · {ACTION[r.action] ?? r.action} · {r.table_name}
-          </p>
-          <p className="text-muted">{formatDateTime(r.occurred_at)}</p>
-          <ul className="mt-2 space-y-1">
-            {changes(r).map(([k, a, b]) => (
-              <li key={k} className="break-words">
-                <span className="text-muted">{k}: </span>
-                {r.action === 'UPDATE' && <><span className="text-danger line-through">{show(a)}</span> → </>}
-                <span className={r.action === 'DELETE' ? 'text-danger' : 'text-ok'}>{show(r.action === 'DELETE' ? a : b)}</span>
+
+      {loading ? (
+        <p className="card text-sm text-muted">Cargando registros…</p>
+      ) : logs.length === 0 ? (
+        <p className="card text-sm text-muted">Aún no hay registros en la bitácora.</p>
+      ) : (
+        <ul className="divide-y divide-slate-800 bg-slate-900 rounded-xl border border-slate-700">
+          {logs.map((l) => {
+            const isOpen = expandedId === l.id;
+            return (
+              <li key={l.id} className="p-3.5 text-sm">
+                <button
+                  type="button"
+                  onClick={() => setExpandedId(isOpen ? null : l.id)}
+                  className="w-full text-left flex flex-wrap items-center justify-between gap-2"
+                >
+                  <span>
+                    <strong className="text-slate-100">{l.actor_name}</strong>{' '}
+                    <span className="text-slate-300">{l.action_summary}</span>
+                  </span>
+                  <span className="text-xs text-muted whitespace-nowrap">
+                    {new Date(l.created_at).toLocaleString('es-CO', {
+                      dateStyle: 'short',
+                      timeStyle: 'short',
+                    })}
+                  </span>
+                </button>
+
+                {isOpen && (
+                  <pre className="mt-2 p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-300 overflow-x-auto">
+                    {JSON.stringify(
+                      {
+                        entidad: l.entity_type,
+                        id: l.entity_id,
+                        detalle: l.metadata,
+                      },
+                      null,
+                      2
+                    )}
+                  </pre>
+                )}
               </li>
-            ))}
-          </ul>
-        </article>
-      ))}
+            );
+          })}
+        </ul>
+      )}
     </main>
   );
 }
