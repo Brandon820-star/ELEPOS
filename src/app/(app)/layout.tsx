@@ -32,41 +32,49 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     businessLogoUrl = signed?.signedUrl || null;
   }
 
-  const items = [
-    { href: '/', label: 'Inicio' },
-    { href: '/inventario', label: 'Inventario' },
-    { href: '/facturas/nueva', label: 'Facturas' },
-  ];
-
-  if (['socio', 'mesero', 'cajero'].includes(profile.role)) {
-    items.push({ href: '/mesas', label: 'Mesas' });
-  }
-  
-  if (['socio', 'cajero'].includes(profile.role)) {
-    items.push(
-      { href: '/caja', label: 'Caja' },
-      { href: '/creditos', label: 'Créditos' },
-    );
-  }
-
-  if (['socio', 'bartender'].includes(profile.role)) {
-    items.push({ href: '/bartender', label: 'Barra' });
-  }
+  const items: { href: string; label: string }[] = [];
 
   if (profile.role === 'socio') {
     items.push(
+      { href: '/', label: 'Inicio' },
+      { href: '/inventario', label: 'Inventario' },
+      { href: '/facturas/nueva', label: 'Facturas' },
+      { href: '/mesas', label: 'Mesas' },
+      { href: '/bartender', label: 'Barra' },
+      { href: '/caja', label: 'Caja' },
+      { href: '/creditos', label: 'Créditos' },
       { href: '/productos', label: 'Productos' },
       { href: '/reportes', label: 'Reportes' },
       { href: '/usuarios', label: 'Usuarios' },
       { href: '/auditoria', label: 'Auditoría' },
       { href: '/configuracion', label: 'Configuración' },
     );
+  } else if (profile.role === 'cajero') {
+    items.push(
+      { href: '/mesas', label: 'Mesas' },
+      { href: '/caja', label: 'Caja' },
+      { href: '/creditos', label: 'Créditos' },
+      { href: '/facturas/nueva', label: 'Facturas' },
+      { href: '/inventario', label: 'Inventario' },
+    );
+  } else if (profile.role === 'mesero') {
+    items.push(
+      { href: '/mesas', label: 'Mesas' },
+      { href: '/inventario', label: 'Inventario' },
+    );
+  } else if (profile.role === 'bartender') {
+    items.push(
+      { href: '/bartender', label: 'Barra' },
+      { href: '/auditoria/demo', label: 'Inventario demo' },
+      { href: '/inventario', label: 'Inventario' },
+    );
   }
 
   return (
-    <div className="mx-auto min-h-dvh max-w-3xl px-4 pb-24 pt-[max(1rem,env(safe-area-inset-top))] md:pb-10">
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
+    <div className="mx-auto min-h-dvh max-w-3xl px-4 pb-10 pt-[max(1rem,env(safe-area-inset-top))]">
+      <header className="mb-6 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
+          <Nav items={items} />
           {businessLogoUrl && (
             <img
               src={businessLogoUrl}
@@ -76,20 +84,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           )}
           <div>
             <p className="font-display text-xl font-bold">{companyName}</p>
-            <p className="text-sm text-muted">
+            <p className="text-xs text-muted">
               {profile.full_name} · {ROLE_LABELS[profile.role] || profile.role}
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <div className="hidden md:block"><Nav items={items} /></div>
-          <form action="/auth/signout" method="post">
-            <button className="btn-quiet" type="submit">Salir</button>
-          </form>
-        </div>
+        <form action="/auth/signout" method="post">
+          <button className="btn-quiet text-sm" type="submit">Salir</button>
+        </form>
       </header>
       {children}
-      <div className="md:hidden"><Nav items={items} /></div>
     </div>
   );
 }
