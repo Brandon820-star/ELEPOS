@@ -2,7 +2,14 @@ import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
 
 export default async function HomePage() {
+   if (profile.role === 'cajero' || profile.role === 'mesero') {
+    redirect('/mesas');
+  }
+  if (profile.role === 'bartender') {
+    redirect('/bartender');
+  }
   const { supabase, profile } = await requireUser();
+  import { redirect } from 'next/navigation';
 
   const [{ data: stocks }, { data: prods }] = await Promise.all([
     supabase.from('product_stock').select('product_id, stock'),
