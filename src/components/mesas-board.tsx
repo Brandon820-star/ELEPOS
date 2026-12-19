@@ -35,9 +35,13 @@ export function MesasBoard({
   const router = useRouter();
   const supabase = createClient();
   const [tables, setTables] = useState<TableItem[]>(initialTables);
+  const [savedSnapshot, setSavedSnapshot] = useState<TableItem[]>(initialTables);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [isEditingLayout, setIsEditingLayout] = useState(false);
   const [newName, setNewName] = useState('');
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [savingLayout, setSavingLayout] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   async function createTable() {
@@ -61,7 +65,9 @@ export function MesasBoard({
       return;
     }
 
-    setTables((prev) => [...prev, data as TableItem]);
+    const updated = [...tables, data as TableItem];
+    setTables(updated);
+    setSavedSnapshot(updated);
     setNewName('');
   }
 
@@ -79,20 +85,53 @@ export function MesasBoard({
       setMsg(`Error eliminando mesa: ${error.message}`);
       return;
     }
-    setTables((prev) => prev.filter((x) => x.id !== t.id));
+    const updated = tables.filter((x) => x.id !== t.id);
+    setTables(updated);
+    setSavedSnapshot(updated);
+    if (selectedId === t.id) setSelectedId(null);
   }
 
-  async function savePosition(id: string, x: number, y: number) {
-    await supabase
-      .from('tables')
-      .update({ pos_x: Math.max(0, Math.round(x)), pos_y: Math.max(0, Math.round(y)) })
-      .eq('id', id);
+  function startEditLayout() {
+    setSavedSnapshot(tables.map((t) => ({ ...t })));
+    setIsEditingLayout(true);
+    setMsg(null);
+  }
+
+  function cancelEditLayout() {
+    setTables(savedSnapshot.map((t) => ({ ...t })));
+    setDraggingId(null);
+    setIsEditingLayout(false);
+    setMsg('Cambios de distribución cancelados.');
+  }
+
+  async function saveEditLayout() {
+    setSavingLayout(true);
+    setMsg(null);
+    try {
+      for (const t of tables) {
+        const { error } = await supabase
+          .from('tables')
+          .update({
+            pos_x: Math.max(0, Math.round(t.pos_x)),
+            pos_y: Math.max(0, Math.round(t.pos_y)),
+          })
+          .eq('id', t.id);
+        if (error) throw error;
+      }
+      setSavedSnapshot(tables.map((t) => ({ ...t })));
+      setIsEditingLayout(false);
+      setMsg('Distribución de mesas guardada.');
+    } catch (err: any) {
+      setMsg(`Error guardando distribución: ${err?.message}`);
+    } finally {
+      setSavingLayout(false);
+    }
   }
 
   return (
     <div className="space-y-4">
       {canManage && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <input
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
@@ -106,35 +145,65 @@ export function MesasBoard({
           >
             + Crear mesa
           </button>
+
+          {!isEditingLayout ? (
+            <button
+              type="button"
+              onClick={startEditLayout}
+              className="px-4 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-semibold text-sm"
+            >
+              Editar distribución
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={savingLayout}
+                onClick={saveEditLayout}
+                className="px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-black font-semibold text-sm"
+              >
+                {savingLayout ? 'Guardando…' : 'Guardar distribución'}
+              </button>
+              <button
+                type="button"
+                onClick={cancelEditLayout}
+                className="px-4 py-2.5 rounded-lg bg-red-900/50 hover:bg-red-800/60 border border-red-500/50 text-red-200 font-semibold text-sm"
+              >
+                Cancelar
+              </button>
+            </>
+          )}
         </div>
       )}
 
+      {isEditingLayout && (
+        <p className="text-xs text-amber-300 bg-amber-950/30 border border-amber-500/40 rounded-lg px-3 py-2">
+          Modo edición activo: arrastra las mesas para organizar el plano y pulsa «Guardar distribución».
+        </p>
+      )}
+
       {msg && (
-        <p className="p-3 rounded-lg bg-red-900/40 border border-red-500 text-red-200 text-sm">
+        <p className="p-3 rounded-lg bg-slate-800 border border-amber-500/50 text-amber-200 text-sm">
           {msg}
         </p>
       )}
 
-      {/* Plano de mesas con Drag & Drop */}
+      {/* Plano de mesas */}
       <div
-        className="relative w-full min-h-[480px] rounded-xl bg-slate-900/80 border border-slate-700 overflow-hidden select-none"
+        className={`relative w-full min-h-[480px] rounded-xl bg-slate-900/80 border overflow-hidden select-none ${
+          isEditingLayout ? 'border-amber-500/70' : 'border-slate-700'
+        }`}
         onPointerMove={(e) => {
-          if (!draggingId) return;
+          if (!isEditingLayout || !draggingId) return;
           const rect = e.currentTarget.getBoundingClientRect();
-          const x = Math.max(0, Math.min(rect.width - 130, e.clientX - rect.left - offset.x));
+          const x = Math.max(0, Math.min(rect.width - 132, e.clientX - rect.left - offset.x));
           const y = Math.max(0, Math.min(rect.height - 96, e.clientY - rect.top - offset.y));
           setTables((prev) =>
             prev.map((t) => (t.id === draggingId ? { ...t, pos_x: x, pos_y: y } : t))
           );
         }}
-        onPointerUp={() => {
-          if (!draggingId) return;
-          const current = tables.find((t) => t.id === draggingId);
-          setDraggingId(null);
-          if (current) {
-            void savePosition(current.id, current.pos_x, current.pos_y);
-          }
-        }}
+        onPointerUp={() => setDraggingId(null)}
+        onPointerLeave={() => setDraggingId(null)}
       >
         {tables.length === 0 && (
           <p className="absolute inset-0 flex items-center justify-center text-slate-500 text-sm">
@@ -142,46 +211,56 @@ export function MesasBoard({
           </p>
         )}
 
-        {tables.map((t) => (
-          <div
-            key={t.id}
-            style={{ left: t.pos_x, top: t.pos_y }}
-            onPointerDown={(e) => {
-              if (!canManage) return;
-              const rect = e.currentTarget.getBoundingClientRect();
-              setDraggingId(t.id);
-              setOffset({ x: e.clientX - rect.left, y: e.clientY - rect.top });
-            }}
-            onDoubleClick={() => router.push(`/mesas/${t.id}`)}
-            className={`absolute w-[132px] p-3 rounded-xl border-2 shadow-md cursor-grab active:cursor-grabbing ${STATUS_STYLES[t.status]}`}
-          >
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
+        {tables.map((t) => {
+          const isSelected = selectedId === t.id;
+          return (
+            <div
+              key={t.id}
+              style={{ left: t.pos_x, top: t.pos_y }}
+              onClick={() => setSelectedId(t.id)}
+              onDoubleClick={() => {
+                if (isEditingLayout) return;
                 router.push(`/mesas/${t.id}`);
               }}
-              className="w-full text-left"
+              onPointerDown={(e) => {
+                if (!isEditingLayout) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                setDraggingId(t.id);
+                setOffset({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+              }}
+              className={`absolute w-[132px] p-3 rounded-xl border-2 shadow-md transition-shadow ${
+                STATUS_STYLES[t.status]
+              } ${
+                isSelected ? 'ring-2 ring-white/80' : ''
+              } ${
+                isEditingLayout ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+              }`}
             >
               <p className="font-bold text-sm truncate">{t.name}</p>
               <p className="text-[11px] opacity-80 mt-0.5">{STATUS_LABELS[t.status]}</p>
-            </button>
 
-            {canManage && t.status === 'disponible' && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void deleteTable(t);
-                }}
-                className="mt-2 text-[10px] text-red-300 hover:text-red-100 underline"
-              >
-                Eliminar
-              </button>
-            )}
-          </div>
-        ))}
+              {canManage && isEditingLayout && t.status === 'disponible' && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void deleteTable(t);
+                  }}
+                  className="mt-2 text-[10px] text-red-300 hover:text-red-100 underline"
+                >
+                  Eliminar
+                </button>
+              )}
+            </div>
+          );
+        })}
       </div>
+
+      {!isEditingLayout && (
+        <p className="text-xs text-slate-400">
+          Un clic selecciona la mesa. Doble clic abre su cuenta.
+        </p>
+      )}
     </div>
   );
 }
