@@ -1,89 +1,19 @@
-import { requireUser } from '@/lib/auth';
-import { Nav } from '@/components/nav';
+import type { Metadata } from 'next';
+import './globals.css';
 
-const ROLE_LABELS: Record<string, string> = {
-  socio: 'Socio',
-  bartender: 'Bartender',
-  mesero: 'Mesero',
-  cajero: 'Cajero',
+export const metadata: Metadata = {
+  title: 'ELEPOS',
+  description: 'Sistema de gestión e inventario',
 };
 
-export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { supabase, profile } = await requireUser();
-
-  // Leer nombre comercial y logo de la empresa desde configuración centralizada
-  const { data: settingsRows } = await supabase
-    .from('app_settings')
-    .select('key, value')
-    .in('key', ['company_name', 'business_logo_path']);
-
-  const settings = new Map<string, string>();
-  for (const r of settingsRows || []) {
-    settings.set(r.key, String(r.value ?? ''));
-  }
-
-  const companyName = settings.get('company_name')?.trim() || 'ELEPOS';
-  const businessLogoPath = settings.get('business_logo_path')?.trim() || '';
-
-  let businessLogoUrl: string | null = null;
-  if (businessLogoPath) {
-    const { data: signed } = await supabase.storage
-      .from('receipts')
-      .createSignedUrl(businessLogoPath, 3600);
-    businessLogoUrl = signed?.signedUrl || null;
-  }
-
-  const items = [
-    { href: '/', label: 'Inicio' },
-    { href: '/inventario', label: 'Inventario' },
-    { href: '/facturas/nueva', label: 'Facturas' },
-  ];
-
-  if (['socio', 'mesero', 'cajero'].includes(profile.role)) {
-    items.push({ href: '/mesas', label: 'Mesas' });
-  }
-
-  if (['socio', 'bartender'].includes(profile.role)) {
-    items.push({ href: '/bartender', label: 'Barra' });
-  }
-
-  if (profile.role === 'socio') {
-    items.push(
-      { href: '/productos', label: 'Productos' },
-      { href: '/reportes', label: 'Reportes' },
-      { href: '/usuarios', label: 'Usuarios' },
-      { href: '/auditoria', label: 'Auditoría' },
-      { href: '/configuracion', label: 'Configuración' },
-    );
-  }
-
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return (
-    <div className="mx-auto min-h-dvh max-w-3xl px-4 pb-24 pt-[max(1rem,env(safe-area-inset-top))] md:pb-10">
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          {businessLogoUrl && (
-            <img
-              src={businessLogoUrl}
-              alt={companyName}
-              className="h-9 w-auto object-contain rounded"
-            />
-          )}
-          <div>
-            <p className="font-display text-xl font-bold">{companyName}</p>
-            <p className="text-sm text-muted">
-              {profile.full_name} · {ROLE_LABELS[profile.role] || profile.role}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="hidden md:block"><Nav items={items} /></div>
-          <form action="/auth/signout" method="post">
-            <button className="btn-quiet" type="submit">Salir</button>
-          </form>
-        </div>
-      </header>
-      {children}
-      <div className="md:hidden"><Nav items={items} /></div>
-    </div>
+    <html lang="es">
+      <body>{children}</body>
+    </html>
   );
 }
