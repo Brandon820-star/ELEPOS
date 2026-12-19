@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
+import { redirect } from 'next/navigation';
 
 export default async function HomePage() {
    if (profile.role === 'cajero' || profile.role === 'mesero') {
@@ -9,8 +10,7 @@ export default async function HomePage() {
     redirect('/bartender');
   }
   const { supabase, profile } = await requireUser();
-  import { redirect } from 'next/navigation';
-
+   
   const [{ data: stocks }, { data: prods }] = await Promise.all([
     supabase.from('product_stock').select('product_id, stock'),
     supabase.from('products').select('id, min_stock').neq('status', 'archivado'),
