@@ -1,16 +1,18 @@
 import Link from 'next/link';
-import { requireUser } from '@/lib/auth';
 import { redirect } from 'next/navigation';
+import { requireUser } from '@/lib/auth';
 
 export default async function HomePage() {
-   if (profile.role === 'cajero' || profile.role === 'mesero') {
+  const { supabase, profile } = await requireUser();
+  const role = profile.role as string;
+
+  if (role === 'cajero' || role === 'mesero') {
     redirect('/mesas');
   }
-  if (profile.role === 'bartender') {
+  if (role === 'bartender') {
     redirect('/bartender');
   }
-  const { supabase, profile } = await requireUser();
-   
+
   const [{ data: stocks }, { data: prods }] = await Promise.all([
     supabase.from('product_stock').select('product_id, stock'),
     supabase.from('products').select('id, min_stock').neq('status', 'archivado'),
@@ -25,7 +27,7 @@ export default async function HomePage() {
   ).length;
 
   let finance = null;
-  if (profile.role === 'socio') {
+  if (role === 'socio') {
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
     const isoStart = startOfDay.toISOString();
