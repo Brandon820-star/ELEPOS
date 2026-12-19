@@ -14,7 +14,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const { data: settingsRows } = await supabase
     .from('app_settings')
     .select('key, value')
-    .in('key', ['company_name', 'business_logo_path']);
+    .in('key', ['company_name', 'business_logo_path', 'elepos_logo_path']);
 
   const settings = new Map<string, string>();
   for (const r of settingsRows || []) {
@@ -23,14 +23,20 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   const companyName = settings.get('company_name')?.trim() || 'ELEPOS';
   const businessLogoPath = settings.get('business_logo_path')?.trim() || '';
+  const eleposLogoPath = settings.get('elepos_logo_path')?.trim() || '';
 
   let businessLogoUrl: string | null = null;
-  if (businessLogoPath) {
-    const { data: signed } = await supabase.storage
-      .from('receipts')
-      .createSignedUrl(businessLogoPath, 3600);
-    businessLogoUrl = signed?.signedUrl || null;
-  }
+  let eleposLogoUrl: string | null = null;
+  const [businessSigned, eleposSigned] = await Promise.all([
+    businessLogoPath
+      ? supabase.storage.from('receipts').createSignedUrl(businessLogoPath, 3600)
+      : Promise.resolve({ data: null }),
+    eleposLogoPath
+      ? supabase.storage.from('receipts').createSignedUrl(eleposLogoPath, 3600)
+      : Promise.resolve({ data: null }),
+  ]);
+  businessLogoUrl = businessSigned.data?.signedUrl || null;
+  eleposLogoUrl = eleposSigned.data?.signedUrl || null;
 
   const items: { href: string; label: string }[] = [];
 
@@ -73,20 +79,29 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="mx-auto min-h-dvh max-w-3xl px-4 pb-10 pt-[max(1rem,env(safe-area-inset-top))]">
       <header className="mb-6 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Nav items={items} />
-          {businessLogoUrl && (
+        <div className="flex min-w-0 items-center gap-3">
+          {eleposLogoUrl && (
             <img
-              src={businessLogoUrl}
-              alt={companyName}
-              className="h-9 w-auto object-contain rounded"
+              src={eleposLogoUrl}
+              alt="Logo de ELEPOS"
+              className="h-9 w-9 shrink-0 object-contain rounded"
             />
           )}
-          <div>
-            <p className="font-display text-xl font-bold">{companyName}</p>
-            <p className="text-xs text-muted">
-              {profile.full_name} · {ROLE_LABELS[profile.role] || profile.role}
-            </p>
+          <Nav items={items} />
+          <div className="flex min-w-0 items-center gap-2">
+            {businessLogoUrl && (
+              <img
+                src={businessLogoUrl}
+                alt={`Logo de ${companyName}`}
+                className="h-9 max-w-16 shrink-0 object-contain rounded"
+              />
+            )}
+            <div className="min-w-0">
+              <p className="truncate font-display text-xl font-bold">{companyName}</p>
+              <p className="text-xs text-muted">
+                {profile.full_name} · {ROLE_LABELS[profile.role] || profile.role}
+              </p>
+            </div>
           </div>
         </div>
         <form action="/auth/signout" method="post">

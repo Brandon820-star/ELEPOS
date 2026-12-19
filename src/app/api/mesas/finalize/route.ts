@@ -18,6 +18,17 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }
 
+    // El mesero puede crear/enviar pedidos, pero no puede cobrar ni cerrar cuentas.
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role, active')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    if (!profile?.active || !['socio', 'cajero'].includes(profile.role)) {
+      return NextResponse.json({ error: 'No tienes permisos para cobrar cuentas.' }, { status: 403 });
+    }
+
     // Las sesiones de usuarios desactivados no deben poder ejecutar operaciones críticas.
     const { data: profile, error: profileError } = await supabase
       .from('profiles')

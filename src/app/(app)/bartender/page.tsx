@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/client';
 type ComandaItem = {
   id: string;
   order_id: string;
+  command_batch_id: string | null;
   product_name_snapshot: string;
   quantity: number;
   notes: string | null;
@@ -22,6 +23,7 @@ type ComandaItem = {
 
 type GroupedOrder = {
   order_id: string;
+  batch_key: string;
   table_name: string;
   sent_at: string | null;
   items: ComandaItem[];
@@ -46,6 +48,7 @@ export default function BartenderPage() {
         `
         id,
         order_id,
+        command_batch_id,
         product_name_snapshot,
         quantity,
         notes,
@@ -85,11 +88,14 @@ export default function BartenderPage() {
   const map = new Map<string, GroupedOrder>();
 
   for (const it of items) {
-    const key = it.order_id;
+    // Cada envío del mesero es una comanda independiente, aunque pertenezca
+    // a la misma cuenta/mesa. Compatibilidad: sent_at separa tandas antiguas.
+    const key = it.command_batch_id || `${it.order_id}:${it.sent_at || it.id}`;
     let group = map.get(key);
     if (!group) {
       group = {
         order_id: it.order_id,
+        batch_key: key,
         table_name: it.table_orders?.tables?.name || 'Mesa',
         sent_at: it.sent_at,
         items: [],
@@ -101,7 +107,7 @@ export default function BartenderPage() {
   }
 
   async function markOrderDone(group: GroupedOrder) {
-    setBusyId(group.order_id);
+    setBusyId(group.batch_key);
     setMsg(null);
     const {
       data: { user },
@@ -191,7 +197,7 @@ export default function BartenderPage() {
         <div className="grid grid-cols-1 gap-4">
           {grouped.map((g, idx) => (
             <div
-              key={g.order_id}
+              key={g.batch_key}
               className={`p-5 rounded-xl border-2 space-y-4 ${
                 tab === 'pendientes' && idx === 0
                   ? 'bg-slate-900 border-amber-500'
@@ -234,11 +240,11 @@ export default function BartenderPage() {
               {tab === 'pendientes' && (
                 <button
                   type="button"
-                  disabled={busyId === g.order_id}
+                  disabled={busyId === g.batch_key}
                   onClick={() => void markOrderDone(g)}
                   className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-black font-bold text-base"
                 >
-                  {busyId === g.order_id ? 'Marcando…' : 'Pedido realizado'}
+                  {busyId === g.batch_key ? 'Marcando…' : 'Pedido realizado'}
                 </button>
               )}
             </div>

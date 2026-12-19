@@ -31,6 +31,7 @@ export default function MesaDetallePage() {
   const supabase = createClient();
 
   const [tableName, setTableName] = useState('');
+  const [canCharge, setCanCharge] = useState(false);
   const [orderId, setOrderId] = useState<string | null>(null);
   const [items, setItems] = useState<OrderItem[]>([]);
   const [products, setProducts] = useState<ProductOpt[]>([]);
@@ -55,6 +56,14 @@ export default function MesaDetallePage() {
   const [busy, setBusy] = useState(false);
 
   async function loadAll() {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (user) {
+      const { data: profile } = await supabase.from('profiles').select('role, active').eq('id', user.id).maybeSingle();
+      setCanCharge(Boolean(profile?.active && ['socio', 'cajero'].includes(profile.role)));
+    } else {
+      setCanCharge(false);
+    }
+
     const [{ data: t }, { data: prods }] = await Promise.all([
       supabase.from('tables').select('id, name, active_order_id').eq('id', tableId).single(),
       supabase
@@ -148,7 +157,11 @@ export default function MesaDetallePage() {
     setMsg(null);
     const { error } = await supabase
       .from('table_order_items')
-      .update({ status: 'comandado', sent_at: new Date().toISOString() })
+      .update({
+        status: 'comandado',
+        sent_at: new Date().toISOString(),
+        command_batch_id: crypto.randomUUID(),
+      })
       .eq('order_id', orderId)
       .eq('status', 'borrador');
 
@@ -391,7 +404,12 @@ export default function MesaDetallePage() {
       </div>
 
       {/* Precuenta y cobro con múltiples métodos */}
-      {items.length > 0 && (
+      {!canCharge && items.length > 0 && (
+        <p className="rounded-xl border border-slate-700 bg-slate-900 p-3 text-sm text-slate-300">
+          Puedes consultar y enviar pedidos. El cobro de la cuenta está habilitado únicamente para socio y cajero.
+        </p>
+      )}
+      {canCharge && items.length > 0 && (
         <div className="bg-slate-900 p-4 rounded-xl border border-slate-700 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm font-semibold">Servicio:</span>
