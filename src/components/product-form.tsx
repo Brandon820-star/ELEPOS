@@ -1,7 +1,7 @@
 import { CATEGORIES, UNITS, unitShort, formatQty } from '@/lib/catalog';
 
 export type FormProduct = {
-  id?: string; name?: string; category?: string; stock_unit?: string; min_stock?: number;
+  id?: string; name?: string; category?: string; stock_unit?: string; min_stock?: number; max_stock?: number;
   purchase_unit?: string | null; purchase_factor?: number; last_cost?: number | null;
   sale_price?: number | null; stock?: number;
 };
@@ -43,6 +43,9 @@ export function ProductForm({ action, product }: { action: (fd: FormData) => Pro
 
       <div><label className="label" htmlFor="min_stock">Stock mínimo (0 = sin alerta)</label>
         <input id="min_stock" name="min_stock" inputMode="decimal" defaultValue={product?.min_stock ?? 0} className="input" /></div>
+
+      <div><label className="label" htmlFor="max_stock">Stock máximo (0 = sin máximo)</label>
+        <input id="max_stock" name="max_stock" inputMode="decimal" defaultValue={product?.max_stock ?? 0} className="input" /></div>
 
       <fieldset className="grid grid-cols-2 gap-3">
         <legend className="label">Presentación de compra (opcional)</legend>
