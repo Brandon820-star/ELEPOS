@@ -1,27 +1,108 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { scanInvoiceWithGemini } from '@/lib/ocr/gemini';
+import { hasPermission, type UserPermissions } from '@/lib/permissions';
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
+
+function detectImageMimeFromMagicBytes(buf: Buffer): 'image/jpeg' | 'image/png' | 'image/webp' | null {
+  if (buf.length < 12) return null;
+
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  // WebP: RIFF .... WEBP
+  if (
+    buf.toString('ascii', 0, 4) === 'RIFF' &&
+    buf.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+
+  return null;
+}
 
 export async function POST(req: Request) {
   try {
     const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
     if (!user) {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }
 
     const { data: profile, error: profileError } = await supabase
       .from('profiles')
-      .select('active')
+      .select('role, active, permissions')
       .eq('id', user.id)
       .maybeSingle();
-    if (profileError || !profile?.active) {
-      return NextResponse.json({ error: 'Usuario inactivo o sin perfil autorizado.' }, { status: 403 });
+
+    const typedProfile = profile as {
+      role: string;
+      active: boolean;
+      permissions: Partial<UserPermissions> | null;
+    } | null;
+
+    if (profileError || !hasPermission(typedProfile, 'subir_facturas')) {
+      return NextResponse.json(
+        { error: 'No tienes permisos para escanear facturas.' },
+        { status: 403 }
+      );
     }
 
-    const { imageBase64, mimeType, imageHash } = await req.json();
-    if (!imageBase64) {
-      return NextResponse.json({ error: 'Falta la imagen' }, { status: 400 });
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Cuerpo JSON inválido.' }, { status: 400 });
+    }
+
+    const rawBase64 = String(body.imageBase64 ?? '').trim();
+    const imageHash = typeof body.imageHash === 'string' ? body.imageHash.trim() : null;
+
+    if (!rawBase64) {
+      return NextResponse.json({ error: 'Falta la imagen.' }, { status: 400 });
+    }
+
+    // Quitar prefijo data URL si viene incluido
+    const cleanBase64 = rawBase64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
+
+    // Pre-chequeo rápido de longitud base64 antes de decodificar
+    const estimatedBytes = Math.ceil((cleanBase64.length * 3) / 4);
+    if (estimatedBytes > MAX_IMAGE_BYTES + 1024) {
+      return NextResponse.json(
+        { error: 'La imagen supera el tamaño máximo permitido (5 MB).' },
+        { status: 413 }
+      );
+    }
+
+    const buffer = Buffer.from(cleanBase64, 'base64');
+    if (buffer.length === 0 || buffer.length > MAX_IMAGE_BYTES) {
+      return NextResponse.json(
+        { error: 'Archivo de imagen vacío o mayor a 5 MB.' },
+        { status: 413 }
+      );
+    }
+
+    const detectedMime = detectImageMimeFromMagicBytes(buffer);
+    if (!detectedMime) {
+      return NextResponse.json(
+        { error: 'Formato de imagen no válido. Solo se permiten JPEG, PNG o WebP reales.' },
+        { status: 415 }
+      );
     }
 
     // 1. Verificar si ya existe una factura con el mismo hash (solo alerta)
@@ -41,10 +122,10 @@ export async function POST(req: Request) {
       .select('id, name')
       .order('name');
 
-    // 3. Llamar a Gemini
+    // 3. Llamar a Gemini usando el MIME real detectado por magic bytes
     const result = await scanInvoiceWithGemini(
-      imageBase64,
-      mimeType || 'image/jpeg',
+      cleanBase64,
+      detectedMime,
       products || []
     );
 
