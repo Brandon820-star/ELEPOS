@@ -1,100 +1,84 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 
+const MAX_ATTEMPTS = 5;
+const WINDOW_MS = 10 * 60 * 1000; // 10 minutos
+const attemptsMap = new Map<string, { count: number; resetAt: number }>();
+
+function checkRateLimit(key: string): boolean {
+  const now = Date.now();
+  const entry = attemptsMap.get(key);
+  if (!entry || now > entry.resetAt) {
+    attemptsMap.set(key, { count: 0, resetAt: now + WINDOW_MS });
+    return true;
+  }
+  return entry.count < MAX_ATTEMPTS;
+}
+
+function recordFailedAttempt(key: string) {
+  const now = Date.now();
+  const entry = attemptsMap.get(key);
+  if (!entry || now > entry.resetAt) {
+    attemptsMap.set(key, { count: 1, resetAt: now + WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function clearAttempts(key: string) {
+  attemptsMap.delete(key);
+}
+
 export async function POST(req: Request) {
-  try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
-    if (!user) {
-      return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
-    }
+  if (!user) {
+    return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+  }
 
-    const { itemId, pin, reason } = await req.json();
-    if (!itemId || !pin) {
-      return NextResponse.json(
-        { error: 'Falta el ítem o la clave de gerencia.' },
-        { status: 400 }
-      );
-    }
-
-    // 1. Verificar rol (solo socio o cajero pueden ejecutar eliminación con PIN)
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('role, active')
-      .eq('id', user.id)
-      .maybeSingle();
-
-    if (profileError || !profile?.active || !['socio', 'cajero'].includes(profile.role)) {
-      return NextResponse.json(
-        { error: 'No tienes permiso para autorizar eliminaciones.' },
-        { status: 403 }
-      );
-    }
-
-    // 2. Validar PIN de gerencia desde app_settings
-    const { data: setting } = await supabase
-      .from('app_settings')
-      .select('value')
-      .eq('key', 'management_pin')
-      .maybeSingle();
-
-    if (!setting || String(setting.value) !== String(pin).trim()) {
-      return NextResponse.json(
-        { error: 'Clave de gerencia incorrecta.' },
-        { status: 403 }
-      );
-    }
-
-    // 3. Buscar el ítem y su mesa
-    const { data: item } = await supabase
-      .from('table_order_items')
-      .select('id, order_id, product_id, quantity, status, table_orders(table_id)')
-      .eq('id', itemId)
-      .maybeSingle();
-
-    if (!item) {
-      return NextResponse.json({ error: 'Ítem no encontrado.' }, { status: 404 });
-    }
-    if (item.status === 'eliminado') {
-      return NextResponse.json({ error: 'Este ítem ya fue eliminado.' }, { status: 400 });
-    }
-
-    const tableId = (item as any).table_orders?.table_id;
-
-    // 4. Registrar log inmutable de auditoría
-    const { error: logErr } = await supabase.from('order_item_void_logs').insert({
-      order_item_id: item.id,
-      table_id: tableId,
-      product_id: item.product_id,
-      quantity: item.quantity,
-      reason: String(reason ?? '').trim() || 'Eliminación autorizada con clave de gerencia',
-      requested_by: user.id,
-      authorized_by: user.id,
-      used_management_pin: true,
-    });
-
-    if (logErr) {
-      return NextResponse.json({ error: logErr.message }, { status: 500 });
-    }
-
-    // 5. Marcar como eliminado (conservando historial)
-    const { error: updErr } = await supabase
-      .from('table_order_items')
-      .update({ status: 'eliminado' })
-      .eq('id', item.id);
-
-    if (updErr) {
-      return NextResponse.json({ error: updErr.message }, { status: 500 });
-    }
-
-    return NextResponse.json({ ok: true });
-  } catch (err: any) {
+  const rateKey = `void_pin:${user.id}`;
+  if (!checkRateLimit(rateKey)) {
     return NextResponse.json(
-      { error: err?.message || 'Error inesperado al eliminar ítem.' },
-      { status: 500 }
+      { error: 'Demasiados intentos fallidos. Espera 10 minutos para volver a intentar.' },
+      { status: 429 }
     );
   }
+
+  let body: { itemId?: string; pin?: string; reason?: string };
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: 'Cuerpo de petición inválido' }, { status: 400 });
+  }
+
+  const itemId = String(body.itemId ?? '').trim();
+  const pin = String(body.pin ?? '').trim();
+  const reason = String(body.reason ?? '').trim();
+
+  if (!itemId || !pin || reason.length < 3) {
+    return NextResponse.json(
+      { error: 'Completa el ítem, el PIN y el motivo de anulación.' },
+      { status: 400 }
+    );
+  }
+
+  const { data, error } = await supabase.rpc('void_item_with_pin', {
+    p_item_id: itemId,
+    p_pin: pin,
+    p_reason: reason,
+  });
+
+  if (error) {
+    if (error.message.includes('PIN_INVALIDO')) {
+      recordFailedAttempt(rateKey);
+      return NextResponse.json({ error: 'PIN de gerencia incorrecto.' }, { status: 403 });
+    }
+    return NextResponse.json({ error: error.message }, { status: 400 });
+  }
+
+  clearAttempts(rateKey);
+  return NextResponse.json({ ok: true, result: data });
 }
