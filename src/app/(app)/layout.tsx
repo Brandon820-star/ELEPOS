@@ -1,4 +1,5 @@
 import { requireUser } from '@/lib/auth';
+import { hasPermission } from '@/lib/permissions';
 import { Nav } from '@/components/nav';
 
 const ROLE_LABELS: Record<string, string> = {
@@ -38,42 +39,64 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   businessLogoUrl = businessSigned.data?.signedUrl || null;
   eleposLogoUrl = eleposSigned.data?.signedUrl || null;
 
+  // Construcción del menú basada en permisos granulares (y el rol socio siempre ve todo)
   const items: { href: string; label: string }[] = [];
 
   if (profile.role === 'socio') {
+    items.push({ href: '/', label: 'Inicio' });
+  }
+
+  items.push({ href: '/inventario', label: 'Inventario' });
+
+  if (hasPermission(profile, 'subir_facturas')) {
+    items.push({ href: '/facturas/nueva', label: 'Facturas' });
+  }
+
+  if (
+    profile.role === 'socio' ||
+    profile.role === 'cajero' ||
+    profile.role === 'mesero' ||
+    hasPermission(profile, 'cobrar_mesas')
+  ) {
+    items.push({ href: '/mesas', label: 'Mesas' });
+  }
+
+  if (profile.role === 'socio' || profile.role === 'bartender') {
+    items.push({ href: '/bartender', label: 'Barra' });
+  }
+
+  if (profile.role === 'bartender' || hasPermission(profile, 'aprobar_demo')) {
+    items.push({ href: '/auditoria/demo', label: 'Inventario demo' });
+  }
+
+  if (hasPermission(profile, 'abrir_cerrar_caja')) {
+    items.push({ href: '/caja', label: 'Caja' });
+  }
+
+  if (
+    hasPermission(profile, 'cobrar_mesas') ||
+    hasPermission(profile, 'abrir_cerrar_caja')
+  ) {
+    items.push({ href: '/creditos', label: 'Créditos' });
+  }
+
+  if (hasPermission(profile, 'editar_productos')) {
+    items.push({ href: '/productos', label: 'Productos' });
+  }
+
+  if (hasPermission(profile, 'ver_reportes')) {
     items.push(
-      { href: '/', label: 'Inicio' },
-      { href: '/inventario', label: 'Inventario' },
-      { href: '/facturas/nueva', label: 'Facturas' },
-      { href: '/mesas', label: 'Mesas' },
-      { href: '/bartender', label: 'Barra' },
-      { href: '/caja', label: 'Caja' },
-      { href: '/creditos', label: 'Créditos' },
-      { href: '/productos', label: 'Productos' },
       { href: '/reportes', label: 'Reportes' },
-      { href: '/usuarios', label: 'Usuarios' },
       { href: '/auditoria', label: 'Auditoría' },
-      { href: '/configuracion', label: 'Configuración' },
     );
-  } else if (profile.role === 'cajero') {
-    items.push(
-      { href: '/mesas', label: 'Mesas' },
-      { href: '/caja', label: 'Caja' },
-      { href: '/creditos', label: 'Créditos' },
-      { href: '/facturas/nueva', label: 'Facturas' },
-      { href: '/inventario', label: 'Inventario' },
-    );
-  } else if (profile.role === 'mesero') {
-    items.push(
-      { href: '/mesas', label: 'Mesas' },
-      { href: '/inventario', label: 'Inventario' },
-    );
-  } else if (profile.role === 'bartender') {
-    items.push(
-      { href: '/bartender', label: 'Barra' },
-      { href: '/auditoria/demo', label: 'Inventario demo' },
-      { href: '/inventario', label: 'Inventario' },
-    );
+  }
+
+  if (hasPermission(profile, 'gestionar_usuarios')) {
+    items.push({ href: '/usuarios', label: 'Usuarios' });
+  }
+
+  if (profile.role === 'socio') {
+    items.push({ href: '/configuracion', label: 'Configuración' });
   }
 
   return (
