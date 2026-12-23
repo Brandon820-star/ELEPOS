@@ -81,3 +81,14 @@ export async function resetPassword(formData: FormData) {
   await supabase.rpc('log_event', { p_table: 'auth.users', p_record: id, p_detail: { evento: 'contraseña restablecida por un socio' } });
   back('ok', 'Contraseña actualizada.');
 }
+
+export async function setPermissions(formData: FormData) {
+  const { supabase } = await requireSocio();
+  const { error } = await supabase
+    .from('profiles')
+    .update({ permissions: extractPermissionsFromFormData(formData) })
+    .eq('id', String(formData.get('id')));
+  if (error) back('error', 'No se pudieron guardar los permisos.');
+  revalidatePath('/usuarios');
+  back('ok', 'Permisos guardados.');
+}

@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { useParams } from 'next/navigation';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { hasPermission, type UserPermissions } from '@/lib/permissions';
@@ -36,6 +36,8 @@ const METHOD_LABELS: Record<PayMethod, string> = {
 export default function MesaDetallePage() {
   const { id: tableId } = useParams<{ id: string }>();
   const supabase = createClient();
+  const router = useRouter();
+  const saving = useRef(false);
 
   const [tableName, setTableName] = useState('');
   const [canCharge, setCanCharge] = useState(false);
@@ -172,28 +174,49 @@ export default function MesaDetallePage() {
     return newOrder.id;
   }
 
+  async function changeQty(item: OrderItem, delta: number) {
+    if (saving.current) return;
+    saving.current = true;
+    const next = Number(item.quantity) + delta;
+    const { error } = await supabase
+      .from('table_order_items')
+      .update(next > 0 ? { quantity: next } : { status: 'eliminado' })
+      .eq('id', item.id)
+      .eq('status', 'borrador');
+    if (error) setMsg(error.message);
+    await loadAll();
+    saving.current = false;
+  }
+
   async function addProduct(prod: ProductOpt, qty = 1) {
-    if (qty <= 0) return;
-    setMsg(null);
-    const activeId = await ensureOpenOrder();
-    if (!activeId) return;
-
-    const { error } = await supabase.from('table_order_items').insert({
-      order_id: activeId,
-      product_id: prod.id,
-      product_name_snapshot: prod.name,
-      unit_price_snapshot: prod.sale_price, // el trigger de Fase 1 lo sobrescribe con el precio real en servidor
-      quantity: qty,
-      notes: itemNotes.trim() || null,
-      status: 'borrador',
-    });
-
-    if (error) {
-      setMsg(error.message);
+    const note = itemNotes.trim() || null;
+    const same = items.find(
+      (it) => it.status === 'borrador' && it.product_id === prod.id && (it.notes || null) === note
+    );
+    if (same) {
+      await changeQty(same, qty);
+      setItemNotes('');
       return;
     }
-    setItemNotes('');
-    await loadAll();
+    if (saving.current) return;
+    saving.current = true;
+    setMsg(null);
+    const activeId = await ensureOpenOrder();
+    if (activeId) {
+      const { error } = await supabase.from('table_order_items').insert({
+        order_id: activeId,
+        product_id: prod.id,
+        product_name_snapshot: prod.name,
+        unit_price_snapshot: prod.sale_price,
+        quantity: qty,
+        notes: note,
+        status: 'borrador',
+      });
+      if (error) setMsg(error.message);
+      else setItemNotes('');
+      await loadAll();
+    }
+    saving.current = false;
   }
 
   async function sendToBartender() {
@@ -276,7 +299,7 @@ export default function MesaDetallePage() {
 
   function openCheckoutPanel() {
     setShowCheckout(true);
-    if (sumPayments === 0 && total > 0) {
+    if (total > 0) {
       fillAllWith('efectivo');
     }
   }
@@ -309,6 +332,9 @@ export default function MesaDetallePage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Error al cobrar');
+      router.push('/mesas');
+      router.refresh();
+      return;
 
       setMsg(`Venta finalizada. Total: $${Number(data.total).toLocaleString('es-CO')}`);
       setShowCheckout(false);
@@ -321,6 +347,15 @@ export default function MesaDetallePage() {
       setBusy(false);
     }
   }
+
+  const grouped = Object.values(
+    items.reduce<Record<string, { name: string; qty: number; price: number }>>((acc, it) => {
+      const key = it.product_id + '|' + it.unit_price_snapshot;
+      acc[key] ??= { name: it.product_name_snapshot, qty: 0, price: Number(it.unit_price_snapshot) };
+      acc[key].qty += Number(it.quantity);
+      return acc;
+    }, {})
+  );
 
   return (
     <div className="mx-auto max-w-6xl space-y-4">
@@ -414,9 +449,9 @@ export default function MesaDetallePage() {
         </section>
 
         {/* COLUMNA DERECHA: Arriba cuenta actual | Abajo fijo totales y acciones */}
-        <section className="flex flex-col gap-3 lg:col-span-7 lg:h-[calc(100dvh-11rem)]">
+        <section className="flex flex-col gap-3 lg:col-span-7 lg:h-[calc(100dvh-11rem)] print:h-auto">
           {/* ARRIBA: Productos seleccionados / cuenta actual */}
-          <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-slate-700 bg-slate-900 p-4">
+          <div className="flex flex-1 flex-col overflow-hidden print:overflow-visible rounded-xl border border-slate-700 bg-slate-900 p-4">
             <div className="mb-2 flex items-center justify-between">
               <h2 className="font-semibold">Cuenta actual ({items.length} ítems)</h2>
               {hasDraft && (
@@ -430,7 +465,16 @@ export default function MesaDetallePage() {
               )}
             </div>
 
-            <div className="flex-1 overflow-y-auto pr-1">
+            <ul className="hidden text-sm print:block">
+              {grouped.map((g) => (
+                <li key={g.name + g.price} className="flex justify-between py-1">
+                  <span>{g.qty}× {g.name}</span>
+                  <span>${(g.qty * g.price).toLocaleString('es-CO')}</span>
+                </li>
+              ))}
+            </ul>
+
+            <div className="flex-1 overflow-y-auto pr-1 print:hidden">
               {items.length === 0 ? (
                 <p className="py-8 text-center text-sm text-slate-400">
                   No hay productos en esta mesa todavía.
@@ -461,15 +505,16 @@ export default function MesaDetallePage() {
                           ${(Number(it.unit_price_snapshot) * Number(it.quantity)).toLocaleString('es-CO')}
                         </p>
                         {it.status === 'borrador' && (
-                          <button
-                            type="button"
-                            onClick={() => removeDraftItem(it.id)}
-                            className="text-xs text-red-400 hover:underline print:hidden"
-                          >
-                            Quitar
-                          </button>
+                          <div className="mt-1 flex items-center justify-end gap-2 print:hidden">
+                            <button type="button" aria-label="Quitar uno" onClick={() => void changeQty(it, -1)}
+                              className="h-9 w-9 rounded-lg bg-slate-700 text-lg font-bold">−</button>
+                            <button type="button" aria-label="Agregar uno" onClick={() => void changeQty(it, 1)}
+                              className="h-9 w-9 rounded-lg bg-amber-500 text-lg font-bold text-black">+</button>
+                            <button type="button" onClick={() => removeDraftItem(it.id)}
+                              className="text-xs text-red-400 hover:underline">Quitar</button>
+                          </div>
                         )}
-                        {(it.status === 'comandado' || it.status === 'preparado') &&
+                        {it.status === 'comandado' &&
                           canVoidWithPin && (
                             <button
                               type="button"
@@ -545,7 +590,8 @@ export default function MesaDetallePage() {
             )}
 
             {canCharge && showCheckout && (
-              <div className="mt-2 space-y-3 rounded-xl border border-emerald-500/40 bg-slate-800/80 p-3.5 text-sm print:hidden">
+              <div className="fixed inset-x-0 bottom-0 z-40 mx-auto max-h-[75dvh] w-full max-w-lg space-y-3 overflow-y-auto rounded-t-2xl border border-emerald-500/40 bg-slate-900 p-4 text-sm shadow-2xl print:hidden">
+                {msg && <p className="rounded-lg border border-amber-500/50 p-2 text-amber-200">{msg}</p>}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-bold text-emerald-300">Métodos de pago</h3>
                   <button

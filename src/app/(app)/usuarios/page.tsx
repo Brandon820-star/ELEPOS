@@ -1,15 +1,32 @@
 import { requireSocio, type Profile } from '@/lib/auth';
-import { createUser, setUserActive, setUserRole, resetPassword } from './actions';
+import { DEFAULT_PERMISSIONS_BY_ROLE, PERMISSION_KEYS, PERMISSION_LABELS, type UserPermissions } from '@/lib/permissions';
+import { createUser, setUserActive, setUserRole, resetPassword, setPermissions } from './actions';
+
+const ROLES = [['bartender', 'Bartender'], ['mesero', 'Mesero'], ['cajero', 'Cajero'], ['socio', 'Socio']];
+
+function Checks({ values }: { values: Partial<UserPermissions> }) {
+  return (
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      {PERMISSION_KEYS.map((key) => (
+        <label key={key} className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name={`perm_${key}`} defaultChecked={Boolean(values[key])} className="mt-1" />
+          <span>{PERMISSION_LABELS[key].label}
+            <span className="block text-xs text-muted">{PERMISSION_LABELS[key].desc}</span>
+          </span>
+        </label>
+      ))}
+    </div>
+  );
+}
 
 export default async function UsuariosPage({
   searchParams,
 }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
   const { supabase, user } = await requireSocio();
   const { error, ok } = await searchParams;
-
   const { data } = await supabase
     .from('profiles')
-    .select('id, email, full_name, role, active')
+    .select('id, email, full_name, role, active, permissions')
     .order('active', { ascending: false })
     .order('full_name');
   const users = (data ?? []) as Profile[];
@@ -31,11 +48,18 @@ export default async function UsuariosPage({
             <input id="password" name="password" type="text" minLength={8} required autoComplete="off" className="input" /></div>
           <div><label className="label" htmlFor="role">Rol</label>
             <select id="role" name="role" defaultValue="bartender" className="input">
-              <option value="bartender">Bartender</option>
-              <option value="mesero">Mesero</option>
-              <option value="cajero">Cajero</option>
-              <option value="socio">Socio</option>
+              {ROLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select></div>
+          <details>
+            <summary className="cursor-pointer text-sm text-muted">Elegir permisos</summary>
+            <div className="mt-2 space-y-2">
+              <label className="flex gap-2 text-sm font-semibold">
+                <input type="checkbox" name="custom_perms" value="true" />
+                Usar estas casillas (si no, se aplican las del rol)
+              </label>
+              <Checks values={DEFAULT_PERMISSIONS_BY_ROLE.bartender} />
+            </div>
+          </details>
           <button className="btn w-full">Crear usuario</button>
         </form>
       </section>
@@ -52,15 +76,11 @@ export default async function UsuariosPage({
                 {u.active ? 'Activo' : 'Desactivado'}
               </span>
             </div>
-
             <div className="flex flex-wrap gap-2">
               <form action={setUserRole} className="flex gap-2">
                 <input type="hidden" name="id" value={u.id} />
                 <select name="role" defaultValue={u.role} aria-label={`Rol de ${u.full_name}`} className="input min-h-10 w-auto py-0 text-sm">
-                  <option value="bartender">Bartender</option>
-                  <option value="mesero">Mesero</option>
-                  <option value="cajero">Cajero</option>
-                  <option value="socio">Socio</option>
+                  {ROLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
                 <button className="btn-quiet">Cambiar rol</button>
               </form>
@@ -70,7 +90,16 @@ export default async function UsuariosPage({
                 <button className={u.active ? 'btn-danger' : 'btn-quiet'}>{u.active ? 'Desactivar' : 'Activar'}</button>
               </form>
             </div>
-
+            {u.role !== 'socio' && (
+              <details>
+                <summary className="cursor-pointer text-sm text-muted">Permisos</summary>
+                <form action={setPermissions} className="mt-2 space-y-2">
+                  <input type="hidden" name="id" value={u.id} />
+                  <Checks values={u.permissions ?? {}} />
+                  <button className="btn-quiet">Guardar permisos</button>
+                </form>
+              </details>
+            )}
             <details>
               <summary className="cursor-pointer text-sm text-muted">Restablecer contraseña</summary>
               <form action={resetPassword} className="mt-2 flex gap-2">
