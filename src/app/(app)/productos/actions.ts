@@ -27,6 +27,7 @@ export async function saveProduct(formData: FormData) {
   const category = String(formData.get('category') ?? '');
   const unit = String(formData.get('stock_unit') ?? '');
   const min = num(formData.get('min_stock'), 0);
+  const max = num(formData.get('max_stock'), 0);
   const factor = num(formData.get('purchase_factor'), 1);
   const pUnit = String(formData.get('purchase_unit') ?? '').trim() || null;
   const cost = num(formData.get('last_cost'), null);
@@ -37,6 +38,8 @@ export async function saveProduct(formData: FormData) {
   if (!isCategory(category)) fail('Elige una categoría.');
   if (!id && !isUnit(unit)) fail('Elige una unidad de medida.');
   if (min === null || Number.isNaN(min) || min < 0) fail('El stock mínimo no es válido.');
+  if (max === null || Number.isNaN(max) || max < 0) fail('El stock máximo no es válido.');
+  if (max > 0 && max < min) fail('El stock máximo no puede ser menor al stock mínimo.');
   if (factor === null || Number.isNaN(factor) || factor <= 0) fail('El factor de compra debe ser mayor que 0.');
   if (cost !== null && (Number.isNaN(cost) || cost < 0)) fail('El costo no es válido.');
   if (salePrice === null || Number.isNaN(salePrice) || salePrice < 0) fail('El precio de venta no es válido.');
@@ -50,11 +53,21 @@ export async function saveProduct(formData: FormData) {
     if (error) fail(error.message.includes('repetido') ? 'Ya existe un producto con ese nombre.' : 'No se pudo crear el producto.');
     productId = (data as string[])[0];
 
-    // Guardar precio de venta inicial en el producto recién creado
-    await supabase.from('products').update({ sale_price: salePrice }).eq('id', productId);
+    await supabase
+      .from('products')
+      .update({ sale_price: salePrice, max_stock: max })
+      .eq('id', productId);
   } else {
     const { error } = await supabase.from('products')
-      .update({ name, category, min_stock: min, purchase_unit: pUnit, purchase_factor: factor, sale_price: salePrice })
+      .update({
+        name,
+        category,
+        min_stock: min,
+        max_stock: max,
+        purchase_unit: pUnit,
+        purchase_factor: factor,
+        sale_price: salePrice,
+      })
       .eq('id', id);
     if (error) fail(error.code === '23505' ? 'Ya existe un producto con ese nombre.' : 'No se pudo guardar.');
   }
