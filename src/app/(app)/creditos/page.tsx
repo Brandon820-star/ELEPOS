@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { logAudit } from '@/lib/audit';
 
 type CreditRow = {
   id: string;
@@ -45,96 +44,21 @@ export default function CreditosPage() {
 
   async function registerAbono(c: CreditRow) {
     const amount = Math.round(Number(payAmount.replace(',', '.')) || 0);
-    if (amount <= 0 || amount > Number(c.pending_amount)) {
-      setMsg('El abono debe ser mayor que 0 y no superar el saldo pendiente.');
-      return;
-    }
-
     setBusy(true);
     setMsg(null);
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) {
-      setBusy(false);
-      return;
-    }
-
-    const { data: openShift } = await supabase
-      .from('cash_shifts')
-      .select('id')
-      .eq('register_code', 'caja_menor')
-      .eq('status', 'abierta')
-      .maybeSingle();
-
-    const { error: payErr } = await supabase.from('credit_payments').insert({
-      credit_id: c.id,
-      shift_id: openShift?.id ?? null,
-      method: payMethod,
-      amount,
-      received_by: user.id,
+    const { error } = await supabase.rpc('abonar_credito', {
+      p_credit_id: c.id,
+      p_amount: amount,
+      p_method: payMethod,
     });
-    if (payErr) {
-      setMsg(payErr.message);
-      setBusy(false);
-      return;
+    if (error) {
+      setMsg(error.message);
+    } else {
+      setMsg(`Abono de $${amount.toLocaleString('es-CO')} registrado.`);
+      setActiveId(null);
+      setPayAmount('');
+      await loadCredits();
     }
-
-    const newPaid = Number(c.paid_amount) + amount;
-    const newPending = Math.max(0, Number(c.original_amount) - newPaid);
-    const newStatus = newPending === 0 ? 'pagado' : 'parcial';
-
-    await supabase
-      .from('customer_credits')
-      .update({
-        paid_amount: newPaid,
-        pending_amount: newPending,
-        status: newStatus,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', c.id);
-
-    const registerCode = payMethod === 'efectivo' ? 'caja_menor' : 'caja_mayor';
-    await supabase.from('cash_movements').insert({
-      shift_id: openShift?.id ?? null,
-      register_code: registerCode,
-      movement_type: 'abono_credito',
-      payment_method: payMethod,
-      amount,
-      concept: `Abono crédito (${payMethod}) - ${c.customer_name}`,
-      reference_type: 'customer_credit',
-      reference_id: c.id,
-      reconciled: payMethod === 'efectivo',
-      created_by: user.id,
-    });
-
-    const { data: reg } = await supabase
-      .from('cash_registers')
-      .select('balance')
-      .eq('code', registerCode)
-      .single();
-    if (reg) {
-      await supabase
-        .from('cash_registers')
-        .update({
-          balance: Number(reg.balance) + amount,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('code', registerCode);
-    }
-
-    await logAudit(supabase, {
-      actorId: user.id,
-      actionSummary: `registró un abono de $${amount.toLocaleString('es-CO')} (${payMethod}) de ${c.customer_name}`,
-      entityType: 'customer_credit',
-      entityId: c.id,
-      metadata: { amount, method: payMethod, new_pending: newPending },
-    });
-
-    setMsg(`Abono de $${amount.toLocaleString('es-CO')} registrado.`);
-    setActiveId(null);
-    setPayAmount('');
-    await loadCredits();
     setBusy(false);
   }
 

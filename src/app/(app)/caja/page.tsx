@@ -197,105 +197,21 @@ export default function CajaPage() {
       setMsg('Ingresa el efectivo total contado (incluyendo la base).');
       return;
     }
-
     setBusy(true);
     setMsg(null);
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) {
-      setBusy(false);
-      return;
-    }
-
-    const expectedCash =
-      Number(openShift.opening_base) +
-      live.cashSales +
-      live.creditCashAbonos -
-      live.expensesMinor;
-    const diff = counted - expectedCash;
-    const keptBase = Math.min(counted, Number(openShift.opening_base));
-    const surplus = Math.max(0, counted - Number(openShift.opening_base));
-    const totalSales =
-      live.cashSales + live.transferSales + live.cardSales + live.qrSales + live.creditSales;
-
-    const { error } = await supabase
-      .from('cash_shifts')
-      .update({
-        status: 'cerrada',
-        closed_by: user.id,
-        closed_at: new Date().toISOString(),
-        expected_cash: expectedCash,
-        counted_cash: counted,
-        cash_difference: diff,
-        kept_base: keptBase,
-        transferred_to_major: surplus,
-        total_sales: totalSales,
-        total_cash_sales: live.cashSales,
-        total_transfer_sales: live.transferSales,
-        total_card_sales: live.cardSales,
-        total_qr_sales: live.qrSales,
-        total_credit_sales: live.creditSales,
-        total_credit_payments_cash: live.creditCashAbonos,
-        total_credit_payments_electronic: live.creditElecAbonos,
-        total_expenses_minor: live.expensesMinor,
-        total_expenses_major: live.expensesMajor,
-        notes: closeNotes.trim() || null,
-      })
-      .eq('id', openShift.id);
-
+    const { error } = await supabase.rpc('cerrar_caja', {
+      p_shift_id: openShift.id,
+      p_counted: counted,
+      p_notes: closeNotes,
+    });
     if (error) {
       setMsg(error.message);
-      setBusy(false);
-      return;
+    } else {
+      setCountedCash('');
+      setCloseNotes('');
+      setMsg('Cierre de caja realizado. Puedes imprimir o guardar el PDF del último cierre.');
+      await loadAll();
     }
-
-    if (surplus > 0) {
-      await supabase.from('cash_movements').insert([
-        {
-          shift_id: openShift.id,
-          register_code: 'caja_menor',
-          destination_register_code: 'caja_mayor',
-          movement_type: 'traslado_salida',
-          payment_method: 'efectivo',
-          amount: -surplus,
-          concept: 'Traslado de excedente al cierre de caja',
-          created_by: user.id,
-        },
-        {
-          shift_id: openShift.id,
-          register_code: 'caja_mayor',
-          movement_type: 'traslado_entrada',
-          payment_method: 'efectivo',
-          amount: surplus,
-          concept: 'Recepción de excedente desde caja menor',
-          created_by: user.id,
-        },
-      ]);
-
-      await supabase
-        .from('cash_registers')
-        .update({ balance: majorBalance + surplus, updated_at: new Date().toISOString() })
-        .eq('code', 'caja_mayor');
-    }
-
-    await supabase
-      .from('cash_registers')
-      .update({ balance: keptBase, updated_at: new Date().toISOString() })
-      .eq('code', 'caja_menor');
-
-    await logAudit(supabase, {
-      actorId: user.id,
-      actionSummary: 'realizó el cierre de caja',
-      entityType: 'cash_shift',
-      entityId: openShift.id,
-      metadata: { expectedCash, counted, diff, surplus, keptBase },
-    });
-
-    setCountedCash('');
-    setCloseNotes('');
-    setMsg('Cierre de caja realizado. Puedes imprimir o guardar el PDF del último cierre.');
-    await loadAll();
     setBusy(false);
   }
 
@@ -307,6 +223,7 @@ export default function CajaPage() {
     : 0;
 
   return (
+    <>
     <main className="space-y-5 print:hidden">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -466,6 +383,7 @@ export default function CajaPage() {
           )}
         </div>
       </section>
+    </main>
       {lastShifts[0] && (
         <CashClosePrintReport
           companyName={companyName}
@@ -473,6 +391,6 @@ export default function CajaPage() {
           shift={lastShifts[0]}
         />
       )}
-    </main>
+    </>
   );
 }
