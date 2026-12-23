@@ -1,9 +1,9 @@
 'use client';
-import { CashClosePrintReport } from './CashClosePrintReport';
 
 import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { logAudit } from '@/lib/audit';
+import { CashClosePrintReport } from './CashClosePrintReport';
 
 type Shift = {
   id: string;
