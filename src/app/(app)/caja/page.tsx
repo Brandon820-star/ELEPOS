@@ -465,6 +465,13 @@ export default function CajaPage() {
           )}
         </div>
       </section>
+      {lastShifts[0] && (
+        <CashClosePrintReport
+          companyName={companyName}
+          responsibleName="Usuario actual"
+          shift={lastShifts[0]}
+        />
+      )}
     </main>
   );
 }
