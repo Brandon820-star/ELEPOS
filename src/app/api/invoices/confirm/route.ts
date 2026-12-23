@@ -1,5 +1,21 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { hasPermission, type UserPermissions } from '@/lib/permissions';
+
+const MAX_ITEMS = 200;
+
+function isSafeImageUrl(url: string | null | undefined): boolean {
+  if (!url) return true;
+  const trimmed = url.trim();
+  if (trimmed.length === 0 || trimmed.length > 1024) return false;
+  if (trimmed.startsWith('/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
 
 export async function POST(req: Request) {
   const supabase = await createClient();
@@ -13,11 +29,17 @@ export async function POST(req: Request) {
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('role, active')
+    .select('role, active, permissions')
     .eq('id', user.id)
-    .single();
+    .maybeSingle();
 
-  if (!profile?.active || !['socio', 'cajero'].includes(profile.role)) {
+  const typedProfile = profile as {
+    role: string;
+    active: boolean;
+    permissions: Partial<UserPermissions> | null;
+  } | null;
+
+  if (!hasPermission(typedProfile, 'subir_facturas')) {
     return NextResponse.json(
       { error: 'No tienes permisos para confirmar facturas de compra.' },
       { status: 403 }
@@ -38,9 +60,16 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'JSON inválido' }, { status: 400 });
   }
 
-  if (!Array.isArray(body.items) || body.items.length === 0) {
+  if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > MAX_ITEMS) {
     return NextResponse.json(
-      { error: 'Debes incluir al menos un ítem en la factura.' },
+      { error: `Debes incluir entre 1 y ${MAX_ITEMS} ítems en la factura.` },
+      { status: 400 }
+    );
+  }
+
+  if (!isSafeImageUrl(body.imageUrl)) {
+    return NextResponse.json(
+      { error: 'La URL de la imagen de la factura no es válida.' },
       { status: 400 }
     );
   }
