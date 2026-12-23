@@ -306,7 +306,7 @@ export default function CajaPage() {
     : 0;
 
   return (
-    <main className="space-y-5">
+    <main className="space-y-5 print:hidden">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="font-display text-3xl font-bold">Caja y arqueo</h1>
