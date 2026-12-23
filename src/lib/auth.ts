@@ -31,6 +31,11 @@ export async function getCurrentProfile() {
   };
 }
 
+// Alias compatible con tu layout.tsx y el resto de páginas que importan requireUser
+export async function requireUser() {
+  return getCurrentProfile();
+}
+
 export async function requireSocio() {
   const ctx = await getCurrentProfile();
   if (ctx.profile.role !== 'socio') redirect('/');
