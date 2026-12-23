@@ -2,36 +2,27 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { hasPermission, type PermissionKey, type UserPermissions } from './permissions';
 
+export type Profile = {
+  id: string;
+  email: string;
+  full_name: string;
+  role: 'socio' | 'bartender' | 'mesero' | 'cajero';
+  active: boolean;
+  permissions: Partial<UserPermissions> | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export async function getCurrentProfile() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect('/login');
-
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('id, email, full_name, role, active, permissions')
-    .eq('id', user.id)
-    .single();
-
+  const { data } = await supabase.from('profiles').select('*').eq('id', user.id).single();
+  const profile = data as Profile | null;
   if (!profile || !profile.active) redirect('/login');
-
-  return {
-    supabase,
-    user,
-    profile: profile as {
-      id: string;
-      email: string;
-      full_name: string;
-      role: string;
-      active: boolean;
-      permissions: Partial<UserPermissions> | null;
-    },
-  };
+  return { supabase, user, profile };
 }
 
-// Alias compatible con tu layout.tsx y el resto de páginas que importan requireUser
 export async function requireUser() {
   return getCurrentProfile();
 }

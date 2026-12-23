@@ -39,7 +39,7 @@ export async function saveProduct(formData: FormData) {
   if (!id && !isUnit(unit)) fail('Elige una unidad de medida.');
   if (min === null || Number.isNaN(min) || min < 0) fail('El stock mínimo no es válido.');
   if (max === null || Number.isNaN(max) || max < 0) fail('El stock máximo no es válido.');
-  if (max > 0 && max < min) fail('El stock máximo no puede ser menor al stock mínimo.');
+  if (max! > 0 && max! < min!) fail('El stock máximo no puede ser menor al stock mínimo.');
   if (factor === null || Number.isNaN(factor) || factor <= 0) fail('El factor de compra debe ser mayor que 0.');
   if (cost !== null && (Number.isNaN(cost) || cost < 0)) fail('El costo no es válido.');
   if (salePrice === null || Number.isNaN(salePrice) || salePrice < 0) fail('El precio de venta no es válido.');

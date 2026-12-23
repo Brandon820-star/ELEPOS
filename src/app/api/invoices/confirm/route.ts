@@ -1,61 +1,43 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { hasPermission } from '@/lib/permissions';
+
+const TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
 export async function POST(req: Request) {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
 
-  if (!user) {
-    return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+  const { data: profile } = await supabase.from('profiles').select('role, active, permissions').eq('id', user.id).single();
+  if (!hasPermission(profile, 'subir_facturas')) {
+    return NextResponse.json({ error: 'No tienes permiso para subir facturas.' }, { status: 403 });
   }
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role, active')
-    .eq('id', user.id)
-    .single();
-
-  if (!profile?.active || !['socio', 'cajero'].includes(profile.role)) {
-    return NextResponse.json(
-      { error: 'No tienes permisos para confirmar facturas de compra.' },
-      { status: 403 }
-    );
-  }
-
-  let body: {
-    supplierId?: string | null;
-    invoiceNumber?: string | null;
-    items?: unknown[];
-    imageUrl?: string | null;
-    rawOcrJson?: Record<string, unknown> | null;
-  };
-
+  const form = await req.formData().catch(() => null);
+  const file = form?.get('file');
+  let payload: unknown = null;
   try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'JSON inválido' }, { status: 400 });
+    payload = JSON.parse(String(form?.get('payload') ?? ''));
+  } catch {}
+  if (!(file instanceof File) || !payload) {
+    return NextResponse.json({ error: 'Falta la foto o los datos de la factura.' }, { status: 400 });
+  }
+  const ext = TYPES[file.type];
+  if (!ext || file.size > 8 * 1024 * 1024) {
+    return NextResponse.json({ error: 'La foto debe ser JPG, PNG o WebP de máximo 8 MB.' }, { status: 415 });
   }
 
-  if (!Array.isArray(body.items) || body.items.length === 0) {
-    return NextResponse.json(
-      { error: 'Debes incluir al menos un ítem en la factura.' },
-      { status: 400 }
-    );
-  }
+  const storage = createAdminClient().storage.from('receipts');
+  const path = `facturas/${user.id}/${crypto.randomUUID()}.${ext}`;
+  const { error: upErr } = await storage.upload(path, file, { contentType: file.type });
+  if (upErr) return NextResponse.json({ error: 'No se pudo guardar la foto: ' + upErr.message }, { status: 500 });
 
-  const { data: receiptId, error } = await supabase.rpc('register_purchase', {
-    p_supplier_id: body.supplierId ?? null,
-    p_invoice_number: body.invoiceNumber ?? null,
-    p_items: body.items,
-    p_image_url: body.imageUrl ?? null,
-    p_raw_ocr_json: body.rawOcrJson ?? null,
-  });
-
+  const { data: receiptId, error } = await supabase.rpc('register_invoice', { p_data: payload, p_image_path: path });
   if (error) {
+    await storage.remove([path]);
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
-
   return NextResponse.json({ ok: true, receiptId });
 }
