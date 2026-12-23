@@ -2,8 +2,10 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 
 function escapeCsv(value: unknown): string {
-  const str = value == null ? '' : String(value);
-  return `"${str.replace(/"/g, '""')}"`;
+  const raw = value == null ? '' : String(value);
+  // Neutraliza inyección de fórmulas en Excel/Sheets (CSV Injection)
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
 }
 
 export async function GET(req: Request) {

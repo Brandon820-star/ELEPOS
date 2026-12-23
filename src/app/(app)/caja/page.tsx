@@ -1,4 +1,5 @@
 'use client';
+import { CashClosePrintReport } from './CashClosePrintReport';
 
 import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
@@ -306,7 +307,7 @@ export default function CajaPage() {
     : 0;
 
   return (
-    <main className="space-y-5">
+    <main className="space-y-5 print:hidden">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="font-display text-3xl font-bold">Caja y arqueo</h1>
@@ -465,6 +466,13 @@ export default function CajaPage() {
           )}
         </div>
       </section>
+      {lastShifts[0] && (
+        <CashClosePrintReport
+          companyName={companyName}
+          responsibleName="Usuario actual"
+          shift={lastShifts[0]}
+        />
+      )}
     </main>
   );
 }
