@@ -9,7 +9,7 @@ async function run(formData: FormData, job: (db: any, id: string) => PromiseLike
   const { supabase } = await requirePermission('editar_productos');
   const id = String(formData.get('id'));
   const res = await job(supabase, id);
-  redirect(`/productos/${id}/receta${res?.error ? '?error=' + encodeURIComponent(res.error.message) : ''}`);
+  redirect(`/productos/${id}${res?.error ? '?error=' + encodeURIComponent(res.error.message) : ''}`);
 }
 
 export async function saveMeasure(fd: FormData) {

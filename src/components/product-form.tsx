@@ -1,7 +1,7 @@
 import { CATEGORIES, UNITS, unitShort, formatQty } from '@/lib/catalog';
 
 export type FormProduct = {
-  id?: string; name?: string; category?: string; stock_unit?: string; min_stock?: number; max_stock?: number;
+  id?: string; name?: string; category?: string; stock_unit?: string; min_stock?: number; kind?: string; max_stock?: number;
   purchase_unit?: string | null; purchase_factor?: number; last_cost?: number | null;
   sale_price?: number | null; stock?: number;
 };
@@ -11,6 +11,19 @@ export function ProductForm({ action, product }: { action: (fd: FormData) => Pro
   return (
     <form action={action} className="card space-y-3">
       {editing && <input type="hidden" name="id" value={product!.id} />}
+      <style>{`
+        form:has([name=kind][value=coctel]:checked) :is(div:has(>#initial_stock), div:has(>#min_stock), div:has(>#max_stock), div:has(>#last_cost), fieldset) { display: none }
+        form:has([name=kind][value=coctel]:checked) fieldset.tipo { display: block }
+        form:has([name=kind][value=ingrediente]:checked) div:has(>#sale_price) { display: none }
+      `}</style>
+      <fieldset className="tipo space-y-2">
+        <legend className="label">¿Qué es este producto?</legend>
+        {[['venta', '🍾 Se vende tal cual'], ['ingrediente', '🍋 Solo ingrediente'], ['coctel', '🍹 Coctel o preparado']].map(([v, l]) => (
+          <label key={v} className="flex items-center gap-2 rounded-xl border border-line p-3">
+            <input type="radio" name="kind" value={v} defaultChecked={(product?.kind ?? 'venta') === v} />{l}
+          </label>
+        ))}
+      </fieldset>
       <div><label className="label" htmlFor="name">Nombre</label>
         <input id="name" name="name" required defaultValue={product?.name} className="input" /></div>
 

@@ -72,6 +72,11 @@ export async function saveProduct(formData: FormData) {
     if (error) fail(error.code === '23505' ? 'Ya existe un producto con ese nombre.' : 'No se pudo guardar.');
   }
 
+  const kind = String(formData.get('kind') ?? 'venta');
+  const { error: kindError } = await supabase.from('products').update({ kind }).eq('id', productId);
+  if (kindError) fail('El producto se guardó, pero no su tipo.');
+  if (!id && kind === 'coctel') { refresh(); redirect(`/productos/${productId}`); }
+
   if (cost !== null) {
     const { error } = await supabase.from('product_costs')
       .upsert({ product_id: productId, last_cost: cost, updated_at: new Date().toISOString(), updated_by: user.id });

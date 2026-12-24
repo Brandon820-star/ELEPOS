@@ -101,6 +101,7 @@ export default function MesaDetallePage() {
         .from('products')
         .select('id, name, sale_price, category')
         .neq('status', 'archivado')
+        .neq('kind', 'ingrediente')
         .order('name'),
     ]);
 

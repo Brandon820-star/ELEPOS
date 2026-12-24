@@ -25,8 +25,8 @@ export default async function InventarioPage({
     <main className="space-y-4">
       <h1 className="font-display text-3xl font-bold">Inventario</h1>
       {hasPermission(profile, 'ver_reportes') && (
-        <a href="/api/inventario/stock-bajo" download className="btn-quiet block min-h-12 w-full text-center">
-          Descargar reporte de stock bajo
+        <a href="/inventario/pedido" className="flex min-h-12 w-full items-center justify-center rounded-xl border border-amber-500/60 font-semibold text-amber-400">
+          📋 Lista de pedido (stock bajo)
         </a>
       )}
 

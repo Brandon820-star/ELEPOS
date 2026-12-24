@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { requireSocio } from '@/lib/auth';
 import { ProductForm } from '@/components/product-form';
 import { saveProduct, setProductStatus } from '../actions';
+import { Receta } from './Receta';
 
 export default async function EditarProducto({
   params, searchParams,
@@ -23,7 +24,6 @@ export default async function EditarProducto({
     <main className="space-y-4">
       <Link href="/productos" className="text-sm text-muted">← Productos</Link>
       <h1 className="font-display text-3xl font-bold">{p.name}</h1>
-      <Link href={`/productos/${id}/receta`} className="flex min-h-12 w-full items-center justify-center rounded-xl border border-amber-500/60 font-semibold text-amber-400">Equivalencias y receta</Link>
       {p.status === 'pendiente_revision' && (
         <p className="notice-error border-accent/50 bg-accent/10 text-accent">
           Producto pendiente de revisión. Revisa los datos y guarda para aprobarlo.
@@ -45,9 +45,10 @@ export default async function EditarProducto({
           min_stock: Number(p.min_stock), max_stock: Number(p.max_stock ?? 0), purchase_unit: p.purchase_unit,
           purchase_factor: Number(p.purchase_factor), last_cost: c ? Number(c.last_cost) : null,
           sale_price: p.sale_price != null ? Number(p.sale_price) : 0,
-          stock: s ? Number(s.stock) : 0,
+          stock: s ? Number(s.stock) : 0, kind: p.kind,
         }}
       />
+      <Receta id={id} />
 
       {p.status === 'pendiente_revision' && (
         <form action={setProductStatus}>
