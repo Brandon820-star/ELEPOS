@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { requirePermission } from '@/lib/auth';
 import { saveMeasure, deleteMeasure, addIngredient, removeIngredient } from './actions';
+import { IngredientForm } from './IngredientForm';
 
 export default async function RecetaPage({
   params, searchParams,
@@ -49,20 +50,7 @@ export default async function RecetaPage({
             <button className="text-danger">Quitar</button>
           </form>
         ))}
-        <form action={addIngredient} className="space-y-2">
-          <input type="hidden" name="id" value={id} />
-          <select name="choice" required defaultValue="" className="input">
-            <option value="" disabled>Ingrediente y medida…</option>
-            {measures?.map((m) => (
-              <option key={m.product_id + m.name} value={`${m.product_id}|${m.name}`}>{nameOf(m.product_id)} ({m.name})</option>
-            ))}
-            {products?.map((p) => (
-              <option key={p.id} value={`${p.id}|unidad base`}>{p.name} ({p.stock_unit} completa)</option>
-            ))}
-          </select>
-          <input name="quantity" inputMode="decimal" required placeholder="Cantidad" className="input" />
-          <button className="btn w-full">Agregar a la receta</button>
-        </form>
+        <IngredientForm id={id} products={products ?? []} measures={measures ?? []} action={addIngredient} />
       </section>
     </main>
   );

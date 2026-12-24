@@ -72,7 +72,7 @@ export default async function InventarioPage({
                 {formatQty(p.stock)} <span className="text-sm font-normal text-muted">{unitShort(p.stock_unit)}</span>
               </p>
               {measures?.filter((m) => m.product_id === p.id).map((m) => (
-                <p key={m.name} className="text-xs text-muted">≈ {Math.round(Number(p.stock) * Number(m.per_unit))} {m.name}</p>
+                <p key={m.name} className="text-xs text-muted">≈ {(Number(p.stock) * Number(m.per_unit)).toLocaleString('es-CO', { maximumFractionDigits: 1 })} {m.name}</p>
               ))}
               {isLow(p) && <p className="text-xs text-danger">Bajo mínimo ({formatQty(p.min_stock)})</p>}
             </div>
