@@ -14,6 +14,7 @@ export default async function InventarioPage({
   const items = all.filter((p) =>
     (!q || norm(p.name).includes(norm(q))) && (!cat || p.category === cat) && (!low || isLow(p)));
   const lowCount = all.filter(isLow).length;
+  const { data: measures } = await supabase.from('product_measures').select('product_id, name, per_unit');
 
   const { data: profit } = profile.role === 'socio'
     ? await supabase.from('product_profitability').select('product_id, sale_price, unit_cost, profit_cop, margin_percent')
@@ -70,6 +71,9 @@ export default async function InventarioPage({
               <p className={`font-display text-2xl font-bold ${isLow(p) ? 'text-danger' : ''}`}>
                 {formatQty(p.stock)} <span className="text-sm font-normal text-muted">{unitShort(p.stock_unit)}</span>
               </p>
+              {measures?.filter((m) => m.product_id === p.id).map((m) => (
+                <p key={m.name} className="text-xs text-muted">≈ {Math.round(Number(p.stock) * Number(m.per_unit))} {m.name}</p>
+              ))}
               {isLow(p) && <p className="text-xs text-danger">Bajo mínimo ({formatQty(p.min_stock)})</p>}
             </div>
           </li>

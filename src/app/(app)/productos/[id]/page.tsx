@@ -23,6 +23,7 @@ export default async function EditarProducto({
     <main className="space-y-4">
       <Link href="/productos" className="text-sm text-muted">← Productos</Link>
       <h1 className="font-display text-3xl font-bold">{p.name}</h1>
+      <Link href={`/productos/${id}/receta`} className="btn-quiet block min-h-12 text-center">Equivalencias y receta</Link>
       {p.status === 'pendiente_revision' && (
         <p className="notice-error border-accent/50 bg-accent/10 text-accent">
           Producto pendiente de revisión. Revisa los datos y guarda para aprobarlo.
