@@ -18,7 +18,7 @@ export function ProductForm({ action, product }: { action: (fd: FormData) => Pro
       `}</style>
       <fieldset className="tipo space-y-2">
         <legend className="label">¿Qué es este producto?</legend>
-        {[['venta', '🍾 Se vende tal cual'], ['ingrediente', '🍋 Solo ingrediente'], ['coctel', '🍹 Coctel o preparado']].map(([v, l]) => (
+        {[['venta', '🍾 Venta directa'], ['ingrediente', '🍋 Ingrediente'], ['coctel', '🍹 Preparado']].map(([v, l]) => (
           <label key={v} className="flex items-center gap-2 rounded-xl border border-line p-3">
             <input type="radio" name="kind" value={v} defaultChecked={(product?.kind ?? 'venta') === v} />{l}
           </label>
