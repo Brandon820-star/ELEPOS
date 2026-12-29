@@ -5,6 +5,16 @@ import { hasPermission, type UserPermissions } from '@/lib/permissions';
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
 
+const { data: aliases } = await supabase.from('product_aliases').select('alias_key, product_id');
+const ids = new Set((products ?? []).map((p) => p.id));
+const known = new Map((products ?? []).map((p) => [aliasKey(p.name), p.id]));
+for (const a of aliases ?? []) if (ids.has(a.product_id)) known.set(a.alias_key, a.product_id);
+for (const it of result.items as any[]) {
+  it.suggested_product_id =
+    known.get(aliasKey(it.raw_name, it.presentation)) ?? known.get(aliasKey(it.raw_name)) ??
+    (ids.has(it.suggested_product_id) ? it.suggested_product_id : null);
+}
+
 function detectImageMimeFromMagicBytes(buf: Buffer): 'image/jpeg' | 'image/png' | 'image/webp' | null {
   if (buf.length < 12) return null;
 
