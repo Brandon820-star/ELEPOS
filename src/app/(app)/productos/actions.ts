@@ -52,29 +52,21 @@ export async function saveProduct(formData: FormData) {
     });
     if (error) fail(error.message.includes('repetido') ? 'Ya existe un producto con ese nombre.' : 'No se pudo crear el producto.');
     productId = (data as string[])[0];
-
-    await supabase
-      .from('products')
-      .update({ sale_price: salePrice, max_stock: max })
-      .eq('id', productId);
+    await supabase.from('products').update({ sale_price: salePrice, max_stock: max }).eq('id', productId);
   } else {
     const { error } = await supabase.from('products')
       .update({
-        name,
-        category,
-        min_stock: min,
-        max_stock: max,
-        purchase_unit: pUnit,
-        purchase_factor: factor,
-        sale_price: salePrice,
+        name, category, min_stock: min, max_stock: max,
+        purchase_unit: pUnit, purchase_factor: factor, sale_price: salePrice,
       })
       .eq('id', id);
     if (error) fail(error.code === '23505' ? 'Ya existe un producto con ese nombre.' : 'No se pudo guardar.');
   }
 
   const kind = String(formData.get('kind') ?? 'venta');
-  const { error: kindError } = await supabase.from('products').update({ kind }).eq('id', productId);
-  if (kindError) fail('El producto se guardó, pero no su tipo.');
+  const preparation = String(formData.get('preparation') ?? '').trim() || null;
+  const { error: kindError } = await supabase.from('products').update({ kind, preparation }).eq('id', productId);
+  if (kindError) fail('El producto se guardó, pero no su tipo ni su preparación.');
   if (!id && kind === 'coctel') { refresh(); redirect(`/productos/${productId}`); }
 
   if (cost !== null) {
