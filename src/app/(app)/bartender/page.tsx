@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/client';
 type ComandaItem = {
   id: string;
   order_id: string;
+  product_id: string;
   command_batch_id: string | null;
   product_name_snapshot: string;
   quantity: number;
@@ -14,11 +15,7 @@ type ComandaItem = {
   status: 'comandado' | 'preparado';
   sent_at: string | null;
   prepared_at: string | null;
-  table_orders: {
-    tables: {
-      name: string;
-    } | null;
-  } | null;
+  table_orders: { tables: { name: string } | null } | null;
 };
 
 type GroupedOrder = {
@@ -33,37 +30,20 @@ export default function BartenderPage() {
   const supabase = createClient();
   const [tab, setTab] = useState<'pendientes' | 'realizados'>('pendientes');
   const [items, setItems] = useState<ComandaItem[]>([]);
+  const [preps, setPreps] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
   async function loadComandas() {
-    const targetStatus = tab === 'pendientes' ? 'comandado' : 'preparado';
-    const orderCol = tab === 'pendientes' ? 'sent_at' : 'prepared_at';
-    const asc = tab === 'pendientes';
-
+    const pending = tab === 'pendientes';
     const { data, error } = await supabase
       .from('table_order_items')
       .select(
-        `
-        id,
-        order_id,
-        command_batch_id,
-        product_name_snapshot,
-        quantity,
-        notes,
-        status,
-        sent_at,
-        prepared_at,
-        table_orders (
-          tables (
-            name
-          )
-        )
-      `
+        'id, order_id, product_id, command_batch_id, product_name_snapshot, quantity, notes, status, sent_at, prepared_at, table_orders ( tables ( name ) )'
       )
-      .eq('status', targetStatus)
-      .order(orderCol, { ascending: asc })
+      .eq('status', pending ? 'comandado' : 'preparado')
+      .order(pending ? 'sent_at' : 'prepared_at', { ascending: pending })
       .limit(100);
 
     if (error) {
@@ -74,22 +54,28 @@ export default function BartenderPage() {
     setLoading(false);
   }
 
+  async function loadPreps() {
+    const { data } = await supabase
+      .from('products')
+      .select('id, preparation')
+      .not('preparation', 'is', null);
+    setPreps(Object.fromEntries((data ?? []).map((p) => [p.id, p.preparation])));
+  }
+
+  useEffect(() => {
+    void loadPreps();
+  }, []);
+
   useEffect(() => {
     setLoading(true);
     void loadComandas();
-    const interval = setInterval(() => {
-      void loadComandas();
-    }, 5000);
+    const interval = setInterval(() => void loadComandas(), 5000);
     return () => clearInterval(interval);
   }, [tab]);
 
-  // Agrupar por orden/mesa respetando el orden cronológico de llegada
   const grouped: GroupedOrder[] = [];
   const map = new Map<string, GroupedOrder>();
-
   for (const it of items) {
-    // Cada envío del mesero es una comanda independiente, aunque pertenezca
-    // a la misma cuenta/mesa. Compatibilidad: sent_at separa tandas antiguas.
     const key = it.command_batch_id || `${it.order_id}:${it.sent_at || it.id}`;
     let group = map.get(key);
     if (!group) {
@@ -109,19 +95,11 @@ export default function BartenderPage() {
   async function markOrderDone(group: GroupedOrder) {
     setBusyId(group.batch_key);
     setMsg(null);
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    const ids = group.items.map((i) => i.id);
+    const { data: { user } } = await supabase.auth.getUser();
     const { error } = await supabase
       .from('table_order_items')
-      .update({
-        status: 'preparado',
-        prepared_at: new Date().toISOString(),
-        prepared_by: user?.id ?? null,
-      })
-      .in('id', ids);
+      .update({ status: 'preparado', prepared_at: new Date().toISOString(), prepared_by: user?.id ?? null })
+      .in('id', group.items.map((i) => i.id));
 
     if (error) {
       setMsg(`Error al marcar pedido: ${error.message}`);
@@ -134,10 +112,7 @@ export default function BartenderPage() {
 
   function formatTime(iso: string | null) {
     if (!iso) return '—';
-    return new Date(iso).toLocaleTimeString('es-CO', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    return new Date(iso).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
   }
 
   return (
@@ -159,9 +134,7 @@ export default function BartenderPage() {
           type="button"
           onClick={() => setTab('pendientes')}
           className={`flex-1 py-2.5 rounded-lg font-semibold text-sm border ${
-            tab === 'pendientes'
-              ? 'bg-amber-500 text-black border-amber-500'
-              : 'bg-slate-900 border-slate-700 text-slate-300'
+            tab === 'pendientes' ? 'bg-amber-500 text-black border-amber-500' : 'bg-slate-900 border-slate-700 text-slate-300'
           }`}
         >
           Pendientes ({tab === 'pendientes' ? grouped.length : '•'})
@@ -170,9 +143,7 @@ export default function BartenderPage() {
           type="button"
           onClick={() => setTab('realizados')}
           className={`flex-1 py-2.5 rounded-lg font-semibold text-sm border ${
-            tab === 'realizados'
-              ? 'bg-emerald-500 text-black border-emerald-500'
-              : 'bg-slate-900 border-slate-700 text-slate-300'
+            tab === 'realizados' ? 'bg-emerald-500 text-black border-emerald-500' : 'bg-slate-900 border-slate-700 text-slate-300'
           }`}
         >
           Historial realizados
@@ -180,18 +151,14 @@ export default function BartenderPage() {
       </div>
 
       {msg && (
-        <p className="p-3 rounded-lg bg-slate-800 border border-amber-500/40 text-amber-200 text-sm">
-          {msg}
-        </p>
+        <p className="p-3 rounded-lg bg-slate-800 border border-amber-500/40 text-amber-200 text-sm">{msg}</p>
       )}
 
       {loading ? (
         <p className="card text-muted text-sm">Cargando pedidos…</p>
       ) : grouped.length === 0 ? (
         <p className="card text-muted text-sm">
-          {tab === 'pendientes'
-            ? 'No hay pedidos pendientes en barra.'
-            : 'Aún no hay pedidos realizados.'}
+          {tab === 'pendientes' ? 'No hay pedidos pendientes en barra.' : 'Aún no hay pedidos realizados.'}
         </p>
       ) : (
         <div className="grid grid-cols-1 gap-4">
@@ -199,9 +166,7 @@ export default function BartenderPage() {
             <div
               key={g.batch_key}
               className={`p-5 rounded-xl border-2 space-y-4 ${
-                tab === 'pendientes' && idx === 0
-                  ? 'bg-slate-900 border-amber-500'
-                  : 'bg-slate-900/80 border-slate-700'
+                tab === 'pendientes' && idx === 0 ? 'bg-slate-900 border-amber-500' : 'bg-slate-900/80 border-slate-700'
               }`}
             >
               <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
@@ -219,20 +184,17 @@ export default function BartenderPage() {
 
               <ul className="space-y-2.5">
                 {g.items.map((it) => (
-                  <li
-                    key={it.id}
-                    className="flex items-start justify-between gap-3 bg-slate-800/60 p-3 rounded-lg"
-                  >
-                    <div>
-                      <p className="text-lg font-semibold">
-                        {it.quantity}× {it.product_name_snapshot}
-                      </p>
-                      {it.notes && (
-                        <p className="text-sm text-amber-300 mt-0.5">
-                          Obs: {it.notes}
-                        </p>
-                      )}
-                    </div>
+                  <li key={it.id} className="bg-slate-800/60 p-3 rounded-lg">
+                    <p className="text-lg font-semibold">
+                      {it.quantity}× {it.product_name_snapshot}
+                    </p>
+                    {it.notes && <p className="text-sm text-amber-300 mt-0.5">Obs: {it.notes}</p>}
+                    {preps[it.product_id] && (
+                      <details className="mt-1 text-sm">
+                        <summary className="cursor-pointer text-sky-300">ⓘ Cómo se prepara</summary>
+                        <p className="mt-1 whitespace-pre-line">{preps[it.product_id]}</p>
+                      </details>
+                    )}
                   </li>
                 ))}
               </ul>
