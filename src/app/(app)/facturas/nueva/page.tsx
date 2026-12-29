@@ -5,7 +5,7 @@ import type { OcrInvoiceResult, OcrExtractedItem } from '@/lib/ocr/types';
 import { scanInvoiceWithTesseract } from '@/lib/ocr/tesseract';
 import { createClient } from '@/lib/supabase/client';
 
-const CATEGORIES = ['Licores', 'Cervezas', 'Embotellados', 'Mecato', 'Preparados', 'Insumos'];
+const CATEGORIES = ['Licores', 'Frutas_organicos', 'Preparados', 'Mecato', 'Insumos'];
 const FIELD = 'w-full p-1.5 rounded bg-slate-900 border border-slate-600';
 const HEAD_FIELD = 'w-full mt-1 p-2 rounded bg-slate-800 border border-slate-600';
 
