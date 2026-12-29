@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { hasPermission } from '@/lib/permissions';
+import { aliasKey } from '@/lib/alias';
 
 const TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
@@ -17,7 +18,7 @@ export async function POST(req: Request) {
 
   const form = await req.formData().catch(() => null);
   const file = form?.get('file');
-  let payload: unknown = null;
+  let payload: any = null;
   try {
     payload = JSON.parse(String(form?.get('payload') ?? ''));
   } catch {}
@@ -39,15 +40,17 @@ export async function POST(req: Request) {
     await storage.remove([path]);
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
+
   const rows = new Map<string, { alias_key: string; alias: string; product_id: string }>();
-for (const it of (payload as any).items ?? []) {
-  if (!it.product_id) continue;
-  const key = aliasKey(it.raw_name, it.presentation);
-  rows.set(key, { alias_key: key, alias: it.raw_name, product_id: it.product_id });
-}
-if (rows.size) {
-  const { error: aliasErr } = await createAdminClient().from('product_aliases').upsert([...rows.values()]);
-  if (aliasErr) console.error('Alias:', aliasErr.message);
-}
+  for (const it of payload.items ?? []) {
+    if (!it.product_id) continue;
+    const key = aliasKey(it.raw_name, it.presentation);
+    rows.set(key, { alias_key: key, alias: it.raw_name, product_id: it.product_id });
+  }
+  if (rows.size) {
+    const { error: aliasErr } = await createAdminClient().from('product_aliases').upsert([...rows.values()]);
+    if (aliasErr) console.error('Alias:', aliasErr.message);
+  }
+
   return NextResponse.json({ ok: true, receiptId });
 }
