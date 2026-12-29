@@ -38,14 +38,14 @@ export default async function EditarProducto({
         </p>
       )}
 
-     <ProductForm
+      <ProductForm
         action={saveProduct}
         product={{
           id: p.id, name: p.name, category: p.category, stock_unit: p.stock_unit,
           min_stock: Number(p.min_stock), max_stock: Number(p.max_stock ?? 0), purchase_unit: p.purchase_unit,
           purchase_factor: Number(p.purchase_factor), last_cost: c ? Number(c.last_cost) : null,
           sale_price: p.sale_price != null ? Number(p.sale_price) : 0,
-          stock: s ? Number(s.stock) : 0, kind: p.kind,
+          stock: s ? Number(s.stock) : 0, kind: p.kind, preparation: p.preparation,
         }}
       />
       <Receta id={id} />
