@@ -37,8 +37,8 @@ export function MesasBoard({ initialTables, canManage }: { initialTables: TableI
   useEffect(() => router.refresh(), [router]);
 
   async function createTable() {
-    const name = newName.trim();
-    if (!name) return;
+    const name = newName.trim() || `Mesa ${tables.length + 1}`;
+    setMsg('Creando mesa…');
     const pos = 20 + ((tables.length * 30) % 240);
     const { data, error } = await supabase
       .from('tables')
@@ -48,6 +48,7 @@ export function MesasBoard({ initialTables, canManage }: { initialTables: TableI
     if (error) return setMsg(`Error creando mesa: ${error.message}`);
     setTables((prev) => [...prev, data as TableItem]);
     setNewName('');
+    setMsg(`"${name}" creada.`);
   }
 
   async function deleteTable(t: TableItem) {
@@ -86,14 +87,14 @@ export function MesasBoard({ initialTables, canManage }: { initialTables: TableI
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder="Nombre o número de mesa"
-            className="flex-1 min-w-[200px] p-2.5 rounded-lg bg-slate-900 border border-slate-700 text-sm"
+            className="flex-1 min-w-[200px] p-2.5 rounded-lg bg-slate-900 border border-slate-700 text-base"
           />
           <button type="button" onClick={createTable} className={`${BTN} bg-amber-500 text-black`}>
             + Crear mesa
           </button>
           {!editing ? (
             <button type="button" onClick={() => { setSnapshot(tables); setEditing(true); setMsg(null); }}
-              className={`${BTN} bg-slate-800 border border-slate-600`}>
+              className={`${BTN} bg-slate-800 border border-slate-600 max-sm:hidden`}>
               Editar distribución
             </button>
           ) : (
@@ -107,13 +108,20 @@ export function MesasBoard({ initialTables, canManage }: { initialTables: TableI
               </button>
             </>
           )}
+          {/* En celular, para poder eliminar mesas */}
+          {!editing && (
+            <button type="button" onClick={() => { setSnapshot(tables); setEditing(true); setMsg(null); }}
+              className={`${BTN} border border-slate-600 sm:hidden`}>
+              Eliminar mesas
+            </button>
+          )}
         </div>
       )}
       {msg && <p className="p-3 rounded-lg bg-slate-800 border border-amber-500/50 text-amber-200 text-sm">{msg}</p>}
 
       <div
-        className={`relative w-full min-h-[480px] rounded-xl bg-slate-900/80 border overflow-hidden select-none ${
-          editing ? 'border-amber-500/70 touch-none' : 'border-slate-700'
+        className={`relative w-full min-h-[480px] rounded-xl bg-slate-900/80 border overflow-auto select-none max-sm:grid max-sm:grid-cols-2 max-sm:content-start max-sm:gap-2 max-sm:p-2 ${
+          editing ? 'border-amber-500/70 sm:touch-none' : 'border-slate-700'
         }`}
         onPointerMove={(e) => {
           if (!editing || !dragId) return;
@@ -131,12 +139,12 @@ export function MesasBoard({ initialTables, canManage }: { initialTables: TableI
             style={{ left: t.pos_x, top: t.pos_y }}
             onClick={() => !editing && router.push(`/mesas/${t.id}`)}
             onPointerDown={(e) => {
-              if (!editing) return;
+              if (!editing || window.innerWidth < 640) return;
               const rect = e.currentTarget.getBoundingClientRect();
               setDragId(t.id);
               setOffset({ x: e.clientX - rect.left, y: e.clientY - rect.top });
             }}
-            className={`absolute w-[132px] p-3 rounded-xl border-2 ${STYLES[t.status]} ${
+            className={`absolute max-sm:static w-[132px] max-sm:w-auto p-3 rounded-xl border-2 ${STYLES[t.status]} ${
               editing ? 'cursor-grab' : 'cursor-pointer'
             }`}
           >
